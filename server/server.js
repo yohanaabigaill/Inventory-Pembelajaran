@@ -1,0 +1,41 @@
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+import pool from './config/database.js';
+
+dotenv.config();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Folder static untuk file upload (gambar)
+app.use('/uploads', express.static('uploads'));
+
+// Rute tes backend
+app.get('/api/health', async (req, res) => {
+  try {
+    // Tes koneksi database
+    const [rows] = await pool.query('SELECT 1 + 1 AS result');
+    res.json({
+      status: 'success',
+      message: 'Server Backend Inventory RSQ berjalan dengan baik!',
+      database: 'Terhubung ke MySQL',
+    });
+  } catch (error) {
+    res.status(500).json({
+      status: 'error',
+      message: 'Server berjalan, tetapi gagal koneksi ke database.',
+      error: error.message,
+    });
+  }
+});
+
+// Jalankan server
+app.listen(PORT, () => {
+  console.log(`Server Backend berjalan di http://localhost:${PORT}`);
+});
