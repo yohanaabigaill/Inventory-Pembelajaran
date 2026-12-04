@@ -2,7 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { lepasCadanganStok, getSessionOrders, setSessionOrders, addSessionOrder, INITIAL_DEMO_PESANAN } from '../../utils/stockManager';
+import {
+  lepasCadanganStok,
+  getSessionOrders,
+  setSessionOrders,
+  addSessionOrder,
+  syncExpiredOrders,
+  formatSisaWaktuBayar,
+  isTransferBankOrder,
+  INITIAL_DEMO_PESANAN
+} from '../../utils/stockManager';
 
 // Icons
 import ShoppingBagOutlinedIcon from '@mui/icons-material/ShoppingBagOutlined';
@@ -25,7 +34,8 @@ const STATUS_BAYAR_OPTIONS = [
   'Menunggu Verifikasi',
   'Disetujui',
   'Ditolak',
-  'Dibatalkan'
+  'Dibatalkan',
+  'Kedaluwarsa'
 ];
 
 const STATUS_PENGIRIMAN_OPTIONS = [
@@ -192,9 +202,28 @@ export default function PesananSaya() {
   const navigate = useNavigate();
   const location = useLocation();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [statusBayarFilter, setStatusBayarFilter] = useState('Semua Status');
-  const [statusKirimFilter, setStatusKirimFilter] = useState('Semua Status');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [statusBayarFilter, setStatusBayarFilter] = useState(() =>
+    location.state?.newOrder
+      ? 'Semua Status'
+      : sessionStorage.getItem('pesanan_filter_bayar') || 'Semua Status'
+  );
+  const [statusKirimFilter, setStatusKirimFilter] = useState(() =>
+    location.state?.newOrder
+      ? 'Semua Status'
+      : sessionStorage.getItem('pesanan_filter_kirim') || 'Semua Status'
+  );
+  const [searchQuery, setSearchQuery] = useState(() =>
+    location.state?.newOrder
+      ? ''
+      : sessionStorage.getItem('pesanan_filter_search') || ''
+  );
+
+  // Simpan filter pencarian/status ke sessionStorage agar tetap terjaga saat kembali dari Detail Pesanan
+  useEffect(() => {
+    sessionStorage.setItem('pesanan_filter_bayar', statusBayarFilter);
+    sessionStorage.setItem('pesanan_filter_kirim', statusKirimFilter);
+    sessionStorage.setItem('pesanan_filter_search', searchQuery);
+  }, [statusBayarFilter, statusKirimFilter, searchQuery]);
   const [orders, setOrders] = useState(() => {
     if (location.state?.newOrder) {
       return addSessionOrder(location.state.newOrder, INITIAL_DEMO_PESANAN);
@@ -209,6 +238,27 @@ export default function PesananSaya() {
     };
     window.addEventListener('inventory_orders_updated', handleSyncOrders);
     return () => window.removeEventListener('inventory_orders_updated', handleSyncOrders);
+  }, []);
+
+  // Cek otomatis status Kedaluwarsa (batas 1 x 24 jam Transfer Bank)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const checkExpiry = () => {
+      const currentNow = Date.now();
+      setNowMs(currentNow);
+      setOrders((prev) => {
+        const { orders: synced, hasChanged } = syncExpiredOrders(prev, currentNow);
+        if (hasChanged) {
+          setSessionOrders(synced);
+          return synced;
+        }
+        return prev;
+      });
+    };
+
+    checkExpiry();
+    const interval = setInterval(checkExpiry, 30000);
+    return () => clearInterval(interval);
   }, []);
 
   const [cancellingOrder, setCancellingOrder] = useState(null);
@@ -281,6 +331,7 @@ export default function PesananSaya() {
     if (s === 'Menunggu Verifikasi') return 'Menunggu Verifikasi';
     if (s === 'Ditolak') return 'Ditolak';
     if (s === 'Dibatalkan') return 'Dibatalkan';
+    if (s === 'Kedaluwarsa') return 'Kedaluwarsa';
     if (['Disetujui', 'Diproses', 'Perlu Dikirim', 'Dikirim', 'Selesai'].includes(s)) {
       return 'Disetujui';
     }
@@ -455,6 +506,13 @@ export default function PesananSaya() {
           color: '#64748b',
           bg: '#f1f5f9',
           border: '#cbd5e1'
+        };
+      case 'Kedaluwarsa':
+        return {
+          icon: <HourglassEmptyOutlinedIcon sx={{ fontSize: 15 }} />,
+          color: '#c2410c',
+          bg: '#ffedd5',
+          border: '#ea580c'
         };
       case 'Selesai':
       default:
@@ -634,7 +692,14 @@ export default function PesananSaya() {
             ) : (
               paginatedOrders.map((order) => {
                 const badge = getStatusBadge(order.status);
-                const isBelumBayar = (order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') && order.status !== 'Dibatalkan';
+                const isBelumBayar =
+                  (order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') &&
+                  order.status !== 'Dibatalkan' &&
+                  order.status !== 'Kedaluwarsa';
+                const sisaWaktu =
+                  isBelumBayar && isTransferBankOrder(order) && order.batasPembayaran
+                    ? formatSisaWaktuBayar(order.batasPembayaran, nowMs)
+                    : '';
 
                 return (
                   <div
@@ -707,16 +772,23 @@ export default function PesananSaya() {
 
                     {/* Footer Card */}
                     <div className="pesanan-order-footer" style={styles.orderCardFooter}>
-                      <div className="pesanan-footer-total" style={styles.footerTotalWrap}>
-                        <span style={styles.footerTotalLabel}>
-                          Total:
-                        </span>
-                        <span style={styles.footerTotalValue}>
-                          {formatRupiah(order.totalHarga)}
-                        </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div className="pesanan-footer-total" style={styles.footerTotalWrap}>
+                          <span style={styles.footerTotalLabel}>
+                            Total:
+                          </span>
+                          <span style={styles.footerTotalValue}>
+                            {formatRupiah(order.totalHarga)}
+                          </span>
+                        </div>
+                        {sisaWaktu && (
+                          <span style={{ fontSize: '12px', color: '#c2410c', fontWeight: '600' }}>
+                            Batas bayar Transfer Bank: {sisaWaktu}
+                          </span>
+                        )}
                       </div>
                       <div className="pesanan-footer-actions" style={styles.footerActions}>
-                        {(order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') && order.status !== 'Dibatalkan' && (
+                        {isBelumBayar && (
                           <button
                             type="button"
                             onClick={(e) => {

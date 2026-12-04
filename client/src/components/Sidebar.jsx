@@ -78,7 +78,7 @@ export default function Sidebar({
               icon: <FactCheckOutlinedIcon sx={{ fontSize: 20 }} />
             },
         {
-          name: 'Pesanan & Kirim',
+          name: 'Pembayaran dan Pengiriman',
           path: '/verifikasi-pembayaran',
           icon: <LocalShippingOutlinedIcon sx={{ fontSize: 20 }} />
         }
