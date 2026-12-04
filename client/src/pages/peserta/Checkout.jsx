@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { cadangkanStokPesanan, addSessionOrder, INITIAL_DEMO_PESANAN } from '../../utils/stockManager';
+import { cadangkanStokPesanan, addSessionOrder, INITIAL_DEMO_PESANAN, PAYMENT_DEADLINE_MS } from '../../utils/stockManager';
 
 // Icons
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
@@ -276,6 +276,7 @@ export default function Checkout() {
       isPo: !!it.isPo || (it.stok !== undefined && it.stok <= 0)
     }));
 
+    const nowMs = Date.now();
     const isTfWithoutProof = metodeBayar === 'Transfer Bank' && !buktiTransfer;
     const initialStatus = isTfWithoutProof ? 'Belum Bayar' : 'Menunggu Verifikasi';
     const statusColor = isTfWithoutProof ? '#2563eb' : '#d97706';
@@ -283,15 +284,18 @@ export default function Checkout() {
 
     const hasPoItem = finalItems.some((it) => it.isPo);
 
+    const formattedTanggal = `${new Date(nowMs).toLocaleDateString('id-ID')} ${new Date(nowMs).toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit'
+    })}`;
+
     const newOrder = {
       tipePesanan: hasPoItem ? 'Pre-Order' : 'Ready Stock',
       hasPoItem: hasPoItem,
       estimasiKirim: hasPoItem ? '7-14 Hari Kerja (Pre-Order)' : '1-3 Hari Kerja',
-      id: `ORD-${Date.now().toString().slice(-8)}`,
-      tanggal: `${new Date().toLocaleDateString('id-ID')} ${new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit'
-      })}`,
+      id: `ORD-${nowMs.toString().slice(-8)}`,
+      tanggal: formattedTanggal,
+      batasPembayaran: metodeBayar === 'Transfer Bank' ? new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString() : null,
       status: initialStatus,
       statusPembayaran: initialStatus,
       statusColor: statusColor,
@@ -309,6 +313,17 @@ export default function Checkout() {
       metodeBayar: metodeBayar,
       bankTujuan: metodeBayar === 'Transfer Bank' ? bankTujuan : '',
       buktiTf: buktiTransfer || null,
+      buktiTfList: buktiTransfer
+        ? [
+            {
+              id: `proof-${nowMs}`,
+              url: buktiTransfer,
+              uploadedAt: formattedTanggal,
+              status: 'Menunggu Verifikasi',
+              catatan: ''
+            }
+          ]
+        : [],
       catatan: recipientData.catatan || '',
       biayaKirim: biayaKirim,
       subtotalModul: subtotalModul,
@@ -795,6 +810,10 @@ export default function Checkout() {
                             a.n. <strong>Rumah Sahabat Quran Batam</strong>
                           </div>
                         </div>
+                      </div>
+
+                      <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '9px 12px', fontSize: '12px', color: '#92400e', lineHeight: '1.5' }}>
+                        Batas waktu pembayaran Transfer Bank adalah <strong>1 x 24 jam</strong> sejak pesanan dibuat. Jika melewati batas waktu tanpa bukti transfer, status pesanan otomatis menjadi <strong>Kedaluwarsa</strong>.
                       </div>
 
                       {/* Unggah Bukti Transfer */}

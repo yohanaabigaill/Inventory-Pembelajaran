@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
@@ -9,9 +9,6 @@ import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlin
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
-import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
-import KeyboardArrowDownRoundedIcon from '@mui/icons-material/KeyboardArrowDownRounded';
-import KeyboardArrowUpRoundedIcon from '@mui/icons-material/KeyboardArrowUpRounded';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
 
 // Data Modul Awal
@@ -34,18 +31,142 @@ const INITIAL_DASHBOARD_MODULS = [
   { id: 16, nama: 'Mushaf Al Kamil A5 Terjemah', kategori: 'Al Quran', stok: 210 }
 ];
 
-//penentuan warna bar stok kategori
-const getCategoryBarColor = (stok) => {
-  if (stok === 0) return '#dc2626'; // Merah (Habis)
-  if (stok <= 5) return '#d97706'; // Oranye (Stok Menipis)
-  return '#16a34a'; // Hijau (Tersedia)
-};
+const STATUS_FILTER_OPTIONS = [
+  'Semua Status',
+  'Habis',
+  'Stok Menipis'
+];
+
+function CustomDropdown({
+  value,
+  onChange,
+  options = [],
+  style = {},
+  selectStyle = {},
+  arrowColor = '#1a3e2b',
+  className = ''
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelect = (val) => {
+    onChange(val);
+    setIsOpen(false);
+  };
+
+  const displayLabel = typeof value === 'string' ? value : (value?.label || value);
+
+  return (
+    <div
+      ref={containerRef}
+      className={`custom-dropdown-container ${className}`}
+      style={{ position: 'relative', userSelect: 'none', ...style }}
+    >
+      <div
+        onClick={() => setIsOpen((prev) => !prev)}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          cursor: 'pointer',
+          boxSizing: 'border-box',
+          ...selectStyle,
+          borderColor: isOpen ? '#23573c' : (selectStyle.borderColor || '#23573c'),
+          boxShadow: isOpen ? '0 0 0 3px rgba(35, 87, 60, 0.15)' : 'none'
+        }}
+      >
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {displayLabel}
+        </span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke={arrowColor}
+          strokeWidth="2.5"
+          style={{
+            transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 0.2s ease',
+            flexShrink: 0,
+            marginLeft: '8px'
+          }}
+        >
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </div>
+
+      {isOpen && (
+        <div
+          className="custom-dropdown-menu"
+          style={{
+            position: 'absolute',
+            top: 'calc(100% + 4px)',
+            left: 0,
+            right: 0,
+            backgroundColor: '#ffffff',
+            border: '1px solid #23573c',
+            borderRadius: '10px',
+            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.15)',
+            zIndex: 9999,
+            maxHeight: '220px',
+            overflowY: 'auto',
+            padding: 0
+          }}
+        >
+          {options.map((opt, idx) => {
+            const optVal = typeof opt === 'object' ? opt.value : opt;
+            const optLabel = typeof opt === 'object' ? opt.label : opt;
+            const isSelected = optVal === value;
+            const isFirst = idx === 0;
+            const isLast = idx === options.length - 1;
+
+            return (
+              <div
+                key={optVal}
+                onClick={() => handleSelect(optVal)}
+                className="custom-dropdown-item"
+                style={{
+                  padding: '10px 14px',
+                  fontSize: '13px',
+                  fontWeight: isSelected ? '700' : '500',
+                  color: isSelected ? '#ffffff' : '#1e293b',
+                  backgroundColor: isSelected ? '#23573c' : 'transparent',
+                  cursor: 'pointer',
+                  transition: 'background-color 0.15s ease, color 0.15s ease',
+                  borderTopLeftRadius: isFirst ? '9px' : '0',
+                  borderTopRightRadius: isFirst ? '9px' : '0',
+                  borderBottomLeftRadius: isLast ? '9px' : '0',
+                  borderBottomRightRadius: isLast ? '9px' : '0'
+                }}
+              >
+                {optLabel}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [modulList] = useState(INITIAL_DASHBOARD_MODULS);
-  const [isExpandedLowStock, setIsExpandedLowStock] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('Semua Status');
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 5;
 
   // Filter modul stok menipis dan diurutkan dari stok terkecil ke terbesar
   const lowStockModuls = useMemo(() => {
@@ -54,13 +175,23 @@ export default function Dashboard() {
       .sort((a, b) => a.stok - b.stok);
   }, [modulList]);
 
-  // Daftar yang ditampilkan (maksimal 5 terendah jika belum klik 'Lihat Selengkapnya')
-  const displayedLowStockModuls = useMemo(() => {
-    if (isExpandedLowStock) {
-      return lowStockModuls;
+  // Filter berdasarkan status (Semua Status / Habis / Stok Menipis)
+  const filteredLowStockModuls = useMemo(() => {
+    if (statusFilter === 'Habis') {
+      return lowStockModuls.filter((m) => m.stok === 0);
     }
-    return lowStockModuls.slice(0, 5);
-  }, [lowStockModuls, isExpandedLowStock]);
+    if (statusFilter === 'Stok Menipis') {
+      return lowStockModuls.filter((m) => m.stok > 0 && m.stok < 5);
+    }
+    return lowStockModuls;
+  }, [lowStockModuls, statusFilter]);
+
+  // Pagination
+  const totalPages = Math.ceil(filteredLowStockModuls.length / itemsPerPage) || 1;
+  const paginatedLowStockModuls = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredLowStockModuls.slice(start, start + itemsPerPage);
+  }, [filteredLowStockModuls, currentPage]);
 
   // Statistik Utama
   const totalJudulModul = modulList.length;
@@ -68,20 +199,6 @@ export default function Dashboard() {
     return modulList.reduce((sum, item) => sum + Number(item.stok || 0), 0);
   }, [modulList]);
   const totalPembeli = 24;
-
-  // Distribusi per Kategori
-  const categoryStats = useMemo(() => {
-    const counts = {};
-    modulList.forEach((item) => {
-      counts[item.kategori] = (counts[item.kategori] || 0) + Number(item.stok || 0);
-    });
-
-    return Object.entries(counts).map(([kategori, stok]) => ({
-      kategori,
-      stok,
-      persen: totalStokFisik > 0 ? Math.round((stok / totalStokFisik) * 100) : 0
-    })).sort((a, b) => b.stok - a.stok);
-  }, [modulList, totalStokFisik]);
 
   return (
     <div style={styles.layoutContainer}>
@@ -138,10 +255,8 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* DUA KOLOM KONTEN UTAMA */}
-          <div className="dashboard-main-grid-responsive">
-            {/* KOLOM KIRI: DAFTAR MODUL DENGAN STOK MENIPIS*/}
-            <div style={styles.cardSection}>
+          {/* DAFTAR MODUL DENGAN STOK MENIPIS */}
+          <div style={styles.cardSection}>
               <div style={styles.cardHeader}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                   <div style={styles.sectionIconBoxWarning}>
@@ -151,9 +266,22 @@ export default function Dashboard() {
                     <h2 style={styles.cardTitle}>Daftar Modul Stok Menipis</h2>
                   </div>
                 </div>
+
+                <CustomDropdown
+                  value={statusFilter}
+                  onChange={(val) => {
+                    setStatusFilter(val);
+                    setCurrentPage(1);
+                  }}
+                  options={STATUS_FILTER_OPTIONS}
+                  className="select-wrapper-responsive"
+                  style={{ width: '170px' }}
+                  selectStyle={styles.customSelect}
+                  arrowColor="#1a3e2b"
+                />
               </div>
 
-              {lowStockModuls.length > 0 ? (
+              {filteredLowStockModuls.length > 0 ? (
                 <>
                   <div style={styles.tableContainer}>
                     <table style={styles.table}>
@@ -168,13 +296,14 @@ export default function Dashboard() {
                         </tr>
                       </thead>
                       <tbody>
-                        {displayedLowStockModuls.map((modul, idx) => {
+                        {paginatedLowStockModuls.map((modul, idx) => {
                           const isHabis = modul.stok === 0;
+                          const rowNumber = (currentPage - 1) * itemsPerPage + idx + 1;
 
                           return (
                             <tr key={modul.id} style={styles.tr}>
                               <td style={{ ...styles.td, textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
-                                {idx + 1}
+                                {rowNumber}
                               </td>
                               <td style={styles.td}>
                                 <div style={styles.namaModulOnly}>
@@ -216,83 +345,64 @@ export default function Dashboard() {
                     </table>
                   </div>
 
-                  {lowStockModuls.length > 5 && (
-                    <div style={styles.viewMoreContainer}>
-                      <span style={styles.viewMoreInfo}>
-                        1 - {displayedLowStockModuls.length} dari {lowStockModuls.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setIsExpandedLowStock((prev) => !prev)}
-                        className="btn-secondary-outline"
-                        style={styles.btnViewMore}
-                      >
-                        <span>
-                          {isExpandedLowStock
-                            ? 'Tampilkan Lebih Sedikit'
-                            : 'Lihat Selengkapnya'}
-                        </span>
-                        {isExpandedLowStock ? (
-                          <KeyboardArrowUpRoundedIcon sx={{ fontSize: 18 }} />
-                        ) : (
-                          <KeyboardArrowDownRoundedIcon sx={{ fontSize: 18 }} />
-                        )}
-                      </button>
+                  {/* Pagination */}
+                  <div className="pagination-responsive" style={styles.cardFooter}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                      <div style={styles.pageInfo}>
+                        {filteredLowStockModuls.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} - {Math.min(currentPage * itemsPerPage, filteredLowStockModuls.length)} dari {filteredLowStockModuls.length}
+                      </div>
+                      <div style={styles.paginationButtons}>
+                        <button
+                          type="button"
+                          disabled={currentPage === 1}
+                          onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                          className="btn-page-arrow"
+                          style={{ ...styles.btnPageArrow, opacity: currentPage === 1 ? 0.4 : 1 }}
+                        >
+                          &lt;
+                        </button>
+                        {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
+                          <button
+                            type="button"
+                            key={num}
+                            onClick={() => setCurrentPage(num)}
+                            className={`btn-page-num ${currentPage === num ? 'active' : ''}`}
+                            style={{
+                              ...styles.btnPageNum,
+                              ...(currentPage === num ? styles.btnPageNumActive : {})
+                            }}
+                          >
+                            {num}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          disabled={currentPage === totalPages}
+                          onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                          className="btn-page-arrow"
+                          style={{ ...styles.btnPageArrow, opacity: currentPage === totalPages ? 0.4 : 1 }}
+                        >
+                          &gt;
+                        </button>
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </>
               ) : (
                 <div style={styles.emptyBox}>
                   <CheckCircleOutlineRoundedIcon sx={{ fontSize: 44, color: '#16a34a', marginBottom: '8px' }} />
                   <div style={{ fontWeight: '700', color: '#166534', fontSize: '15px' }}>
-                    Semua Stok Modul Terpenuhi
+                    {lowStockModuls.length === 0
+                      ? 'Semua Stok Modul Terpenuhi'
+                      : `Tidak Ada Modul Berstatus ${statusFilter}`}
                   </div>
                   <p style={{ color: '#475569', fontSize: '13px', margin: '4px 0 0' }}>
-                    Tidak ada modul yang memiliki stok kurang dari 5.
+                    {lowStockModuls.length === 0
+                      ? 'Tidak ada modul yang memiliki stok kurang dari 5.'
+                      : `Saat ini tidak ada modul dengan status "${statusFilter}".`}
                   </p>
                 </div>
               )}
-            </div>
-
-            {/* KOLOM KANAN: DISTRIBUSI KATEGORI */}
-            <div style={styles.rightCol}>
-
-              {/* Card Distribusi Stok per Kategori */}
-              <div style={styles.cardSection}>
-                <div style={styles.cardHeader}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div style={styles.sectionIconBoxGreen}>
-                      <CategoryOutlinedIcon sx={{ fontSize: 20, color: '#23573c' }} />
-                    </div>
-                    <div>
-                      <h2 style={styles.cardTitle}>Stok per Kategori</h2>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={styles.categoryList}>
-                  {categoryStats.map((cat) => (
-                    <div key={cat.kategori} style={styles.categoryItem}>
-                      <div style={styles.categoryHeader}>
-                        <span style={styles.namaModulOnly}>{cat.kategori}</span>
-                        <span style={styles.stokValue}>
-                          {cat.stok.toLocaleString('id-ID')}
-                        </span>
-                      </div>
-                      <div style={styles.progressBarTrack}>
-                        <div
-                          style={{
-                            ...styles.progressBarFill,
-                            width: `${Math.max(cat.persen, 4)}%`,
-                            backgroundColor: getCategoryBarColor(cat.stok)
-                          }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
           </div>
         </main>
       </div>
@@ -378,42 +488,39 @@ const styles = {
     justifyContent: 'center',
     flexShrink: 0
   },
-  rightCol: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '20px'
-  },
   cardSection: {
     backgroundColor: '#ffffff',
     borderRadius: '16px',
     border: '1px solid #dce4de',
-    boxShadow: '0 2px 10px rgba(0, 0, 0, 0.02)',
-    overflow: 'hidden'
+    boxShadow: '0 2px 10px rgba(0, 0, 0, 0.02)'
   },
   cardHeader: {
     padding: '16px 20px',
     borderBottom: '1px solid #edf2ef',
+    borderTopLeftRadius: '16px',
+    borderTopRightRadius: '16px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: '12px',
     flexWrap: 'wrap'
   },
+  customSelect: {
+    padding: '9px 14px',
+    fontSize: '13px',
+    fontWeight: '500',
+    border: '1px solid #c7d9cd',
+    borderRadius: '10px',
+    outline: 'none',
+    backgroundColor: '#f6faf7',
+    color: '#1a3e2b',
+    cursor: 'pointer'
+  },
   sectionIconBoxWarning: {
     width: '32px',
     height: '32px',
     borderRadius: '8px',
     backgroundColor: '#fee2e2',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0
-  },
-  sectionIconBoxGreen: {
-    width: '32px',
-    height: '32px',
-    borderRadius: '8px',
-    backgroundColor: '#e8f5ed',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
@@ -505,64 +612,68 @@ const styles = {
     textAlign: 'center',
     display: 'flex',
     flexDirection: 'column',
-    alignItems: 'center'
+    alignItems: 'center',
+    borderBottomLeftRadius: '16px',
+    borderBottomRightRadius: '16px'
   },
-  viewMoreContainer: {
-    padding: '12px 20px',
+  cardFooter: {
+    minHeight: '64px',
+    boxSizing: 'border-box',
+    padding: '16px 24px',
+    backgroundColor: '#ffffff',
     borderTop: '1px solid #edf2ef',
+    borderBottomLeftRadius: '16px',
+    borderBottomRightRadius: '16px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#fafbfc',
     flexWrap: 'wrap',
-    gap: '10px'
+    gap: '16px'
   },
-  viewMoreInfo: {
-    fontSize: '13.5px',
+  pageInfo: {
+    fontSize: '14px',
     color: '#64748b',
     fontWeight: '400'
   },
-  btnViewMore: {
-    display: 'inline-flex',
+  paginationButtons: {
+    display: 'flex',
     alignItems: 'center',
-    gap: '6px',
-    padding: '6px 14px',
-    backgroundColor: '#ffffff',
-    color: '#23573c',
-    border: '1px solid #cbd5e1',
+    gap: '8px'
+  },
+  btnPageArrow: {
+    width: '32px',
+    height: '32px',
     borderRadius: '8px',
-    fontSize: '12.5px',
-    fontWeight: '600',
+    border: '1px solid #dce4de',
+    backgroundColor: '#ffffff',
+    color: '#3d5246',
+    fontSize: '14px',
     cursor: 'pointer',
-    transition: 'all 0.15s ease',
-    boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04)'
-  },
-  categoryList: {
-    padding: '16px 20px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '14px'
-  },
-  categoryItem: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '5px'
-  },
-  categoryHeader: {
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    fontSize: '14px'
+    justifyContent: 'center',
+    transition: 'all 0.15s'
   },
-  progressBarTrack: {
-    height: '9px',
-    backgroundColor: '#eef2ef',
-    borderRadius: '10px',
-    overflow: 'hidden'
+  btnPageNum: {
+    width: '32px',
+    height: '32px',
+    borderRadius: '8px',
+    border: '1px solid #dce4de',
+    backgroundColor: '#ffffff',
+    color: '#3d5246',
+    fontSize: '14px',
+    fontWeight: '500',
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    transition: 'all 0.15s'
   },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: '10px',
-    transition: 'width 0.4s ease'
+  btnPageNumActive: {
+    backgroundColor: '#23573c',
+    border: 'none',
+    color: '#ffffff',
+    fontWeight: '700',
+    boxShadow: '0 2px 6px rgba(35, 87, 60, 0.3)'
   }
 };

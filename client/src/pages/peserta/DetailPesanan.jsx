@@ -23,7 +23,17 @@ import logoRsq from '../../assets/logo rsq.jpeg';
 
 // Covers
 import coverAsasi from '../../assets/asasi.jpg';
-import { getSessionOrders, updateSessionOrder, lepasCadanganStok, INITIAL_DEMO_PESANAN } from '../../utils/stockManager';
+import {
+  getSessionOrders,
+  updateSessionOrder,
+  lepasCadanganStok,
+  isOrderExpired,
+  isTransferBankOrder,
+  getOrderProofHistory,
+  PAYMENT_DEADLINE_MS,
+  REJECTION_TYPES,
+  INITIAL_DEMO_PESANAN
+} from '../../utils/stockManager';
 
 export default function DetailPesanan() {
   const navigate = useNavigate();
@@ -70,7 +80,7 @@ export default function DetailPesanan() {
     return null;
   });
 
-  // Sinkronisasi jika id berubah
+  // Sinkronisasi jika id berubah & cek kedaluwarsa 1 x 24 jam Transfer Bank
   useEffect(() => {
     window.scrollTo(0, 0);
     if (!order && id) {
@@ -81,6 +91,27 @@ export default function DetailPesanan() {
       }
     }
   }, [id, order]);
+
+  useEffect(() => {
+    const checkExpired = () => {
+      if (order && isOrderExpired(order, Date.now())) {
+        lepasCadanganStok(order.items || []);
+        const expiredOrder = {
+          ...order,
+          status: 'Kedaluwarsa',
+          statusPembayaran: 'Kedaluwarsa',
+          statusColor: '#c2410c',
+          statusBg: '#ffedd5'
+        };
+        setOrder(expiredOrder);
+        updateSessionOrder(expiredOrder);
+      }
+    };
+
+    checkExpired();
+    const interval = setInterval(checkExpired, 30000);
+    return () => clearInterval(interval);
+  }, [order]);
 
   // Kunci scroll saat lightbox atau modal batal atau modal kuitansi/selesai terbuka
   useEffect(() => {
@@ -287,7 +318,8 @@ export default function DetailPesanan() {
       s === 'ditolak' ||
       s === 'pembayaran ditolak' ||
       s === 'dibatalkan' ||
-      s === 'pesanan dibatalkan'
+      s === 'pesanan dibatalkan' ||
+      s === 'kedaluwarsa'
     ) {
       return false;
     }
@@ -342,6 +374,12 @@ export default function DetailPesanan() {
           bg: '#f1f5f9',
           border: '#cbd5e1'
         };
+      case 'Kedaluwarsa':
+        return {
+          color: '#c2410c',
+          bg: '#ffedd5',
+          border: '#ea580c'
+        };
       case 'Selesai':
       default:
         return {
@@ -378,35 +416,115 @@ export default function DetailPesanan() {
 
     const reader = new FileReader();
     reader.onload = () => {
-      const updatedOrder = {
-        ...order,
-        buktiTf: reader.result,
-        status: 'Menunggu Verifikasi',
-        statusPembayaran: 'Menunggu Verifikasi',
-        statusColor: '#d97706',
-        statusBg: '#fef3c7'
-      };
-      setOrder(updatedOrder);
-      updateSessionOrder(updatedOrder);
-      setNewProofFile(null);
-      showToast('Bukti transfer berhasil diunggah', 'success');
+      setNewProofFile(reader.result);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
-  const handleHapusBukti = () => {
+  const handleBatalPreviewBukti = () => {
     setNewProofFile(null);
+  };
+
+  const handleSimpanBukti = () => {
+    if (!newProofFile || !order) return;
+
+    const existingHistory = getOrderProofHistory(order);
+    const isCurrentlyRejected =
+      order.status === 'Ditolak' ||
+      order.status === 'Pembayaran Ditolak' ||
+      order.statusPembayaran === 'Ditolak';
+
+    const newProofEntry = {
+      id: `proof-${Date.now()}`,
+      url: newProofFile,
+      status: 'Menunggu Verifikasi',
+      catatan: ''
+    };
+
+    let nextHistory;
+    if (isCurrentlyRejected) {
+      // Simpan bukti lama di riwayat, lalu tambahkan bukti baru
+      nextHistory = [...existingHistory, newProofEntry];
+    } else if (existingHistory.length === 0) {
+      nextHistory = [newProofEntry];
+    } else {
+      const lastItem = existingHistory[existingHistory.length - 1];
+      if (lastItem && lastItem.status === 'Menunggu Verifikasi') {
+        nextHistory = [...existingHistory.slice(0, -1), { ...lastItem, url: newProofFile }];
+      } else {
+        nextHistory = [...existingHistory, newProofEntry];
+      }
+    }
+
     const updatedOrder = {
       ...order,
-      buktiTf: null,
-      status: 'Belum Bayar',
-      statusPembayaran: 'Belum Bayar',
-      statusColor: '#ef4444',
-      statusBg: '#fef2f2'
+      buktiTf: newProofFile,
+      buktiTfList: nextHistory,
+      status: 'Menunggu Verifikasi',
+      statusPembayaran: 'Menunggu Verifikasi',
+      statusColor: '#d97706',
+      statusBg: '#fef3c7'
     };
     setOrder(updatedOrder);
     updateSessionOrder(updatedOrder);
+    setNewProofFile(null);
+    showToast('Bukti transfer berhasil disimpan dan menunggu verifikasi Admin', 'success');
+  };
+
+  const handleHapusBukti = () => {
+    setNewProofFile(null);
+    const existingHistory = getOrderProofHistory(order);
+    const remainingHistory =
+      existingHistory.length > 0 && existingHistory[existingHistory.length - 1].status === 'Menunggu Verifikasi'
+        ? existingHistory.slice(0, -1)
+        : [];
+    const lastRemaining = remainingHistory[remainingHistory.length - 1];
+
+    // Jika sebelumnya sudah ada bukti yang ditolak, kembalikan ke status Ditolak
+    if (lastRemaining && lastRemaining.status === 'Ditolak') {
+      const revertedOrder = {
+        ...order,
+        buktiTf: lastRemaining.url,
+        buktiTfList: remainingHistory,
+        status: 'Ditolak',
+        statusPembayaran: 'Ditolak',
+        statusColor: '#dc2626',
+        statusBg: '#fee2e2'
+      };
+      setOrder(revertedOrder);
+      updateSessionOrder(revertedOrder);
+      showToast('Bukti transfer terbaru berhasil dihapus', 'success');
+      return;
+    }
+
+    const deadline = order.batasPembayaran || new Date(Date.now() + PAYMENT_DEADLINE_MS).toISOString();
+    const candidateOrder = {
+      ...order,
+      buktiTf: null,
+      buktiTfList: [],
+      batasPembayaran: deadline,
+      status: 'Belum Bayar',
+      statusPembayaran: 'Belum Bayar',
+      statusColor: '#2563eb',
+      statusBg: '#dbeafe'
+    };
+    if (isOrderExpired(candidateOrder)) {
+      lepasCadanganStok(candidateOrder.items || []);
+      const expiredOrder = {
+        ...candidateOrder,
+        status: 'Kedaluwarsa',
+        statusPembayaran: 'Kedaluwarsa',
+        statusColor: '#c2410c',
+        statusBg: '#ffedd5'
+      };
+      setOrder(expiredOrder);
+      updateSessionOrder(expiredOrder);
+      showToast('Batas waktu pembayaran 1 x 24 jam telah berakhir, pesanan menjadi Kedaluwarsa', 'error');
+      return;
+    }
+    setOrder(candidateOrder);
+    updateSessionOrder(candidateOrder);
     showToast('Bukti transfer berhasil dihapus', 'success');
   };
 
@@ -559,9 +677,9 @@ export default function DetailPesanan() {
   // Kuitansi hanya muncul jika pembayaran lunas
   const hasKwitansi = isKwitansiAvailable(order.status, order.statusPengiriman);
   // Invoice muncul pada status perlu dikirim, diproses, dikirim, selesai
-  const hasInvoice = !['dibatalkan', 'pesanan dibatalkan', 'ditolak', 'pembayaran ditolak'].includes(
+  const hasInvoice = !['dibatalkan', 'pesanan dibatalkan', 'ditolak', 'pembayaran ditolak', 'kedaluwarsa'].includes(
     (order.status || '').toLowerCase().trim()
-  ) && !['dibatalkan', 'ditolak'].includes(
+  ) && !['dibatalkan', 'ditolak', 'kedaluwarsa'].includes(
     (order.statusPembayaran || '').toLowerCase().trim()
   );
   const isOrderPaid = [
@@ -582,18 +700,29 @@ export default function DetailPesanan() {
 
   const isBelumBayar =
     (order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') &&
-    order.status !== 'Dibatalkan';
+    order.status !== 'Dibatalkan' &&
+    order.status !== 'Kedaluwarsa';
+  const isDitolak =
+    (order.status === 'Ditolak' ||
+      order.status === 'Pembayaran Ditolak' ||
+      order.statusPembayaran === 'Ditolak') &&
+    order.status !== 'Dibatalkan' &&
+    order.status !== 'Kedaluwarsa';
+  const isPartialPaymentRejection =
+    isDitolak && order.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT;
   const canEditProof =
     (order.status === 'Belum Bayar' ||
       order.status === 'Menunggu Verifikasi' ||
       order.statusPembayaran === 'Belum Bayar' ||
       order.statusPembayaran === 'Menunggu Verifikasi') &&
-    order.status !== 'Dibatalkan';
-  const canCancelOrder = isBelumBayar;
+    order.status !== 'Dibatalkan' &&
+    order.status !== 'Kedaluwarsa';
+  const canReuploadOnReject = isDitolak && isTransferBankOrder(order);
+  const canCancelOrder = isBelumBayar || (isDitolak && !isPartialPaymentRejection);
   const isDikirim =
     (order.status || '').toLowerCase().trim() === 'dikirim' ||
     (order.statusPengiriman || '').toLowerCase().trim() === 'dikirim';
-  const displayedProof = order.buktiTf || newProofFile;
+  const proofHistory = getOrderProofHistory(order);
 
   const ongkir =
     order.biayaKirim !== undefined
@@ -703,16 +832,33 @@ export default function DetailPesanan() {
             </div>
 
             {/* Notifikasi Ditolak */}
-            {(order.status === 'Ditolak' || order.statusPembayaran === 'Ditolak') && (
+            {isDitolak && (
               <div style={styles.alertReject}>
                 <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
                 <div>
                   <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#991b1b' }}>
-                    Pembayaran Ditolak oleh Admin
+                    {isPartialPaymentRejection
+                      ? 'Nominal transfer kurang'
+                      : 'Bukti tidak valid / Dana belum masuk'}
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#b91c1c', marginTop: '3px', lineHeight: '1.5' }}>
-                    {order.alasanPenolakan || 'Bukti transfer tidak valid atau nominal tidak sesuai dengan tagihan. Silakan lakukan pemesanan ulang.'}
+                    {order.alasanPenolakan || 'Bukti transfer tidak valid atau nominal tidak sesuai dengan tagihan.'}
                   </div>
+                  {isTransferBankOrder(order) && (
+                    <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '6px', lineHeight: '1.5' }}>
+                      {isPartialPaymentRejection ? (
+                        <>
+                          Silakan unggah bukti transfer pelunasan melalui tombol{' '}
+                          <strong>Unggah Ulang Bukti</strong> di bawah.
+                        </>
+                      ) : (
+                        <>
+                          Unggah ulang bukti transfer dalam <strong>1 x 24 jam</strong> agar pesanan tidak{' '}
+                          <strong>Kedaluwarsa</strong>.
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -727,6 +873,37 @@ export default function DetailPesanan() {
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
                     Pesanan ini telah dibatalkan dan tidak akan diproses lebih lanjut.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Notifikasi Kedaluwarsa */}
+            {(order.status === 'Kedaluwarsa' || order.statusPembayaran === 'Kedaluwarsa') && (
+              <div style={styles.alertExpired}>
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#ea580c', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#9a3412' }}>
+                    Pesanan Kedaluwarsa
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#c2410c', marginTop: '3px', lineHeight: '1.5' }}>
+                    Batas waktu pembayaran Transfer Bank (1 x 24 jam) telah berakhir dan belum ada bukti transfer yang diunggah. Silakan buat pesanan baru.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Info Batas Pembayaran 1 x 24 Jam (Belum Bayar Transfer Bank) */}
+            {isBelumBayar && isTransferBankOrder(order) && (
+              <div style={styles.alertDeadline}>
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#92400e' }}>
+                    Menunggu Pembayaran (Batas 1 x 24 Jam)
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#b45309', marginTop: '3px', lineHeight: '1.5' }}>
+                    Unggah bukti transfer dalam <strong>1 x 24 jam</strong> agar pesanan tidak otomatis{' '}
+                    <strong>Kedaluwarsa</strong>.
                   </div>
                 </div>
               </div>
@@ -866,77 +1043,234 @@ export default function DetailPesanan() {
                     {/* Unggah Bukti Transfer */}
                     <div style={styles.uploadContainer}>
                       <div style={styles.uploadHeadRow}>
-                        <span style={styles.uploadTitle}>Bukti Pembayaran / Transfer</span>
+                        <span style={styles.uploadTitle}>
+                          {isDitolak || proofHistory.length > 1
+                            ? 'Riwayat Bukti Pembayaran'
+                            : 'Bukti Pembayaran / Transfer'}
+                        </span>
                       </div>
 
-                      {displayedProof ? (
-                        <div className="proof-preview-card" style={styles.proofPreviewCard}>
-                          <div style={{ position: 'relative', width: 'fit-content' }}>
-                            <img
-                              src={displayedProof}
-                              alt="Bukti Transfer"
-                              style={styles.proofPreviewImg}
-                              onClick={() => {
-                                setLightboxImg(displayedProof);
-                                setShowLightbox(true);
-                              }}
-                            />
-                            <div style={styles.zoomBadge}>
-                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5">
-                                <circle cx="11" cy="11" r="8" />
-                                <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                                <line x1="11" y1="8" x2="11" y2="14" />
-                                <line x1="8" y1="11" x2="14" y2="11" />
-                              </svg>
+                      {(() => {
+                        const visibleHistory = proofHistory;
+                        const showHistoryHeaders = isDitolak || visibleHistory.length > 1;
+
+                        if (visibleHistory.length > 0 || newProofFile) {
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+                                {visibleHistory.map((proof, idx, arr) => {
+                                  const isLast = idx === arr.length - 1;
+                                  const isProofRejected = proof.status === 'Ditolak';
+                                  const isProofApproved = proof.status === 'Disetujui';
+                                  if (newProofFile && !isDitolak && isLast && proof.status === 'Menunggu Verifikasi') {
+                                    return null;
+                                  }
+                                  return (
+                                    <div
+                                      key={proof.id || idx}
+                                      className="proof-preview-card"
+                                      style={{
+                                        ...styles.proofPreviewCard,
+                                        borderColor: isProofRejected ? '#fecaca' : isProofApproved ? '#bbf7d0' : '#fde68a'
+                                      }}
+                                    >
+                                      {showHistoryHeaders && (
+                                        <div style={{ width: '215px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                          <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                                            Bukti #{idx + 1}
+                                          </span>
+                                          <span
+                                            style={{
+                                              fontSize: '10.5px',
+                                              fontWeight: '700',
+                                              padding: '2px 8px',
+                                              borderRadius: '5px',
+                                              whiteSpace: 'nowrap',
+                                              color: isProofRejected ? '#dc2626' : isProofApproved ? '#16a34a' : '#d97706',
+                                              backgroundColor: isProofRejected ? '#fee2e2' : isProofApproved ? '#dcfce7' : '#fef3c7'
+                                            }}
+                                          >
+                                            {proof.status || 'Menunggu Verifikasi'}
+                                          </span>
+                                        </div>
+                                      )}
+
+                                      <div style={{ position: 'relative', width: 'fit-content' }}>
+                                        <img
+                                          src={proof.url}
+                                          alt={`Bukti Transfer #${idx + 1}`}
+                                          style={styles.proofPreviewImg}
+                                          onClick={() => {
+                                            setLightboxImg(proof.url);
+                                            setLightboxTitle(showHistoryHeaders ? `Bukti Transfer #${idx + 1}` : 'Bukti Transfer');
+                                            setShowLightbox(true);
+                                          }}
+                                        />
+                                        <div style={styles.zoomBadge}>
+                                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5">
+                                            <circle cx="11" cy="11" r="8" />
+                                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                            <line x1="11" y1="8" x2="11" y2="14" />
+                                            <line x1="8" y1="11" x2="14" y2="11" />
+                                          </svg>
+                                        </div>
+                                      </div>
+
+                                      {!newProofFile && canEditProof && isLast && proof.status === 'Menunggu Verifikasi' && (
+                                        <div style={styles.proofBtnGroup}>
+                                          <label style={styles.btnChangeProof}>
+                                            Ganti Foto
+                                            <input
+                                              type="file"
+                                              accept="image/jpeg,image/png,image/jpg,image/webp"
+                                              style={{ display: 'none' }}
+                                              onChange={handleChooseProof}
+                                            />
+                                          </label>
+                                          <button
+                                            type="button"
+                                            onClick={handleHapusBukti}
+                                            className="btn-danger-red"
+                                            style={styles.btnDeleteProof}
+                                          >
+                                            Hapus
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+
+                                {newProofFile && (
+                                  <div
+                                    className="proof-preview-card"
+                                    style={{
+                                      ...styles.proofPreviewCard,
+                                      borderColor: '#86efac'
+                                    }}
+                                  >
+                                    <div style={{ width: '215px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                      <span style={{ fontSize: '11.5px', fontWeight: '700', color: '#1e293b', whiteSpace: 'nowrap' }}>
+                                        {showHistoryHeaders ? `Bukti #${visibleHistory.length + 1}` : 'Pratinjau Bukti'}
+                                      </span>
+                                      <span
+                                        style={{
+                                          fontSize: '10.5px',
+                                          fontWeight: '700',
+                                          padding: '2px 8px',
+                                          borderRadius: '5px',
+                                          whiteSpace: 'nowrap',
+                                          color: '#23573c',
+                                          backgroundColor: '#dcfce7'
+                                        }}
+                                      >
+                                        Belum Disimpan
+                                      </span>
+                                    </div>
+
+                                    <div style={{ position: 'relative', width: 'fit-content' }}>
+                                      <img
+                                        src={newProofFile}
+                                        alt="Pratinjau Bukti Transfer"
+                                        style={styles.proofPreviewImg}
+                                        onClick={() => {
+                                          setLightboxImg(newProofFile);
+                                          setLightboxTitle('Pratinjau Bukti Transfer');
+                                          setShowLightbox(true);
+                                        }}
+                                      />
+                                      <div style={styles.zoomBadge}>
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5">
+                                          <circle cx="11" cy="11" r="8" />
+                                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                          <line x1="11" y1="8" x2="11" y2="14" />
+                                          <line x1="8" y1="11" x2="14" y2="11" />
+                                        </svg>
+                                      </div>
+                                    </div>
+
+                                    <div style={styles.proofBtnGroup}>
+                                      <label style={styles.btnChangeProof}>
+                                        Ganti Foto
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/jpg,image/webp"
+                                          style={{ display: 'none' }}
+                                          onChange={handleChooseProof}
+                                        />
+                                      </label>
+                                      <button
+                                        type="button"
+                                        onClick={handleBatalPreviewBukti}
+                                        className="btn-danger-red"
+                                        style={styles.btnDeleteProof}
+                                      >
+                                        Batal
+                                      </button>
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={handleSimpanBukti}
+                                      className="btn-primary-green"
+                                      style={styles.btnSaveProofInline}
+                                    >
+                                      Simpan
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {canReuploadOnReject && !newProofFile && (
+                                <div>
+                                  <label className="btn-primary-green" style={styles.btnReuploadProof}>
+                                    <CloudUploadOutlinedIcon sx={{ fontSize: 18 }} />
+                                    <span>Unggah Ulang Bukti</span>
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/jpg,image/webp"
+                                      style={{ display: 'none' }}
+                                      onChange={handleChooseProof}
+                                    />
+                                  </label>
+                                </div>
+                              )}
                             </div>
+                          );
+                        }
+
+                        if (canEditProof || canReuploadOnReject) {
+                          return (
+                            <label style={styles.dropzoneWrap}>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/jpg,image/webp"
+                                style={{ display: 'none' }}
+                                onChange={handleChooseProof}
+                              />
+                              <div style={styles.dropzoneIconBox}>
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#23573c" strokeWidth="2">
+                                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                  <polyline points="17 8 12 3 7 8" />
+                                  <line x1="12" y1="3" x2="12" y2="15" />
+                                </svg>
+                              </div>
+                              <div style={styles.dropzoneTextBox}>
+                                <span style={styles.dropzoneBold}>
+                                  {canReuploadOnReject ? 'Unggah Ulang Bukti Transfer' : 'Klik untuk mengunggah struk / bukti transfer'}
+                                </span>
+                                <span style={styles.dropzoneHint}>Format file yang didukung: JPG, JPEG, PNG (Maksimal 5MB)</span>
+                              </div>
+                            </label>
+                          );
+                        }
+
+                        return (
+                          <div style={{ color: '#64748b', fontSize: '12px' }}>
+                            Tidak ada bukti transfer yang terlampir.
                           </div>
-                          {canEditProof && (
-                            <div style={styles.proofBtnGroup}>
-                              <label style={styles.btnChangeProof}>
-                                Ganti Foto
-                                <input
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/jpg,image/webp"
-                                  style={{ display: 'none' }}
-                                  onChange={handleChooseProof}
-                                />
-                              </label>
-                              <button
-                                type="button"
-                                onClick={handleHapusBukti}
-                                className="btn-danger-red"
-                                style={styles.btnDeleteProof}
-                              >
-                                Hapus
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ) : canEditProof ? (
-                        <label style={styles.dropzoneWrap}>
-                          <input
-                            type="file"
-                            accept="image/jpeg,image/png,image/jpg,image/webp"
-                            style={{ display: 'none' }}
-                            onChange={handleChooseProof}
-                          />
-                          <div style={styles.dropzoneIconBox}>
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#23573c" strokeWidth="2">
-                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                              <polyline points="17 8 12 3 7 8" />
-                              <line x1="12" y1="3" x2="12" y2="15" />
-                            </svg>
-                          </div>
-                          <div style={styles.dropzoneTextBox}>
-                            <span style={styles.dropzoneBold}>Klik untuk mengunggah struk / bukti transfer</span>
-                            <span style={styles.dropzoneHint}>Format file yang didukung: JPG, JPEG, PNG (Maksimal 5MB)</span>
-                          </div>
-                        </label>
-                      ) : (
-                        <div style={{ color: '#64748b', fontSize: '12px' }}>
-                          Tidak ada bukti transfer yang terlampir.
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
@@ -1776,6 +2110,24 @@ const styles = {
     gap: '12px',
     alignItems: 'flex-start'
   },
+  alertExpired: {
+    backgroundColor: '#fff7ed',
+    border: '1px solid #fdba74',
+    borderRadius: '10px',
+    padding: '14px 16px',
+    display: 'flex',
+    gap: '12px',
+    alignItems: 'flex-start'
+  },
+  alertDeadline: {
+    backgroundColor: '#fffbeb',
+    border: '1px solid #fde68a',
+    borderRadius: '10px',
+    padding: '14px 16px',
+    display: 'flex',
+    gap: '12px',
+    alignItems: 'flex-start'
+  },
   sectionCard: {
     backgroundColor: '#ffffff',
     borderRadius: '12px',
@@ -1953,8 +2305,8 @@ const styles = {
     width: 'fit-content'
   },
   proofPreviewImg: {
-    width: '180px',
-    height: '180px',
+    width: '215px',
+    height: '215px',
     objectFit: 'cover',
     borderRadius: '8px',
     border: '1px solid #e2e8f0',
@@ -1978,7 +2330,7 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
-    width: '180px'
+    width: '215px'
   },
   btnChangeProof: {
     flex: 1,
@@ -2007,21 +2359,36 @@ const styles = {
     fontWeight: '700',
     cursor: 'pointer'
   },
+  btnReuploadProof: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '8px',
+    padding: '10px 18px',
+    borderRadius: '8px',
+    border: 'none',
+    backgroundColor: '#23573c',
+    color: '#ffffff',
+    fontSize: '13px',
+    fontWeight: '700',
+    cursor: 'pointer',
+    boxShadow: '0 2px 6px rgba(35, 87, 60, 0.2)'
+  },
   btnSaveProofInline: {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
     gap: '6px',
-    padding: '7px 14px',
+    padding: '8px 14px',
     borderRadius: '6px',
     border: 'none',
     backgroundColor: '#23573c',
     color: '#ffffff',
-    fontSize: '12px',
+    fontSize: '12.5px',
     fontWeight: '700',
     cursor: 'pointer',
     boxShadow: '0 2px 5px rgba(35, 87, 60, 0.2)',
-    width: '180px'
+    width: '215px'
   },
   summaryItemsScroll: {
     display: 'flex',
