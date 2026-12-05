@@ -14,6 +14,17 @@ CREATE TABLE IF NOT EXISTS `users` (
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 1B. TABEL PASSWORD RESETS (Kode OTP Lupa Kata Sandi)
+CREATE TABLE IF NOT EXISTS `password_resets` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `email` VARCHAR(100) NOT NULL,
+  `otp_code` VARCHAR(6) NOT NULL,
+  `is_verified` TINYINT(1) NOT NULL DEFAULT 0,
+  `expires_at` DATETIME NOT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_password_resets_email` (`email`)
+);
+
 -- 2. TABEL JENIS MODUL
 CREATE TABLE IF NOT EXISTS `jenis_modul` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,

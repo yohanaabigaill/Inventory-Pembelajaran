@@ -15,7 +15,9 @@ import {
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
+import ErrorOutlineOutlinedIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import Logo from "../../components/Logo";
+import { apiRequest } from "../../utils/api";
 
 export default function Register() {
   const navigate = useNavigate();
@@ -26,9 +28,10 @@ export default function Register() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const newErrors = {};
 
@@ -55,10 +58,35 @@ export default function Register() {
     }
 
     setErrors({});
-    setToast("Pendaftaran akun berhasil!");
-    setTimeout(() => {
-      navigate("/login");
-    }, 2000);
+    setIsSubmitting(true);
+
+    const trimmedPrefix = email.trim().toLowerCase();
+    const fullEmail = trimmedPrefix.includes("@") ? trimmedPrefix : `${trimmedPrefix}@gmail.com`;
+
+    try {
+      const data = await apiRequest("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          nama: namaLengkap.trim(),
+          email: fullEmail,
+          password,
+          confirmPassword,
+        }),
+      });
+
+      setToast(data.message || "Pendaftaran akun berhasil!");
+      setTimeout(() => {
+        navigate("/login");
+      }, 1500);
+    } catch (err) {
+      if (err.field) {
+        setErrors({ [err.field]: err.message });
+      } else {
+        setErrors({ server: err.message || "Gagal mendaftarkan akun. Silakan coba lagi." });
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleEmailChange = (e) => {
@@ -179,6 +207,26 @@ export default function Register() {
               Lengkapi formulir berikut untuk mendaftar
             </Typography>
           </Box>
+
+          {errors.server && (
+            <Box
+              sx={{
+                p: 1.2,
+                mb: 1.6,
+                borderRadius: "8px",
+                bgcolor: "#fef2f2",
+                border: "1px solid #fecaca",
+                display: "flex",
+                alignItems: "center",
+                gap: 1,
+              }}
+            >
+              <ErrorOutlineOutlinedIcon sx={{ fontSize: 18, color: "#dc2626", flexShrink: 0 }} />
+              <Typography sx={{ color: "#dc2626", fontSize: "0.78rem", fontWeight: 500, lineHeight: 1.4 }}>
+                {errors.server}
+              </Typography>
+            </Box>
+          )}
 
           <Box component="form" onSubmit={handleSubmit} noValidate sx={{ mt: 0.5 }}>
             <Typography sx={{ fontSize: "0.875rem", fontWeight: 600, color: "#111827", mb: 0.4, display: "block" }}>
@@ -430,6 +478,7 @@ export default function Register() {
             <Button
               fullWidth
               type="submit"
+              disabled={isSubmitting}
               variant="contained"
               size="medium"
               sx={{
@@ -449,7 +498,7 @@ export default function Register() {
                 },
               }}
             >
-              Daftar
+              {isSubmitting ? "Mendaftar..." : "Daftar"}
             </Button>
 
             <Box sx={{ mt: 2.2, textAlign: "center" }}>

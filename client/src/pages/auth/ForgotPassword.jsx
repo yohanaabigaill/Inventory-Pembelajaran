@@ -12,6 +12,7 @@ import {
 import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
 import Logo from "../../components/Logo";
+import { apiRequest } from "../../utils/api";
 
 export default function ForgotPassword() {
   const [step, setStep] = useState(1);
@@ -22,49 +23,63 @@ export default function ForgotPassword() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [timer, setTimer] = useState(60);
-  const [canResend, setCanResend] = useState(false);
   const [emailError, setEmailError] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const canResend = timer === 0;
 
   useEffect(() => {
     let interval = null;
     if (step === 2 && timer > 0) {
       interval = setInterval(() => {
-        setTimer((prev) => prev - 1);
+        setTimer((prev) => (prev > 0 ? prev - 1 : 0));
       }, 1000);
-    } else if (timer === 0) {
-      setCanResend(true);
     }
     return () => clearInterval(interval);
   }, [step, timer]);
 
-  const handleSendEmail = (e) => {
+  const handleSendEmail = async (e) => {
     e.preventDefault();
     setEmailError("");
+    setErrorMessage("");
+    const trimmedEmail = email.trim().toLowerCase();
 
-    if (!email.trim()) {
+    if (!trimmedEmail) {
       setEmailError("Email wajib diisi");
       return;
     }
 
-    if (!email.trim().toLowerCase().endsWith("@gmail.com")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setEmailError("Format email tidak valid");
       return;
     }
 
-    setStep(2);
-    setTimer(60);
-    setCanResend(false);
+    setIsSubmitting(true);
+    try {
+      await apiRequest("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: trimmedEmail }),
+      });
+
+      setOtp(["", "", "", "", "", ""]);
+      setStep(2);
+      setTimer(60);
+    } catch (err) {
+      setEmailError(err.message || "Gagal mengirim kode OTP.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleOtpChange = (index, value) => {
-    if (value.length > 1) {
-      value = value[value.length - 1];
-    }
+    const cleanVal = value.replace(/\D/g, "");
+    const char = cleanVal.length > 0 ? cleanVal[cleanVal.length - 1] : "";
     const newOtp = [...otp];
-    newOtp[index] = value;
+    newOtp[index] = char;
     setOtp(newOtp);
 
-    if (value && index < 5) {
+    if (char && index < 5) {
       const nextInput = document.getElementById(`otp-input-${index + 1}`);
       if (nextInput) nextInput.focus();
     }
@@ -77,19 +92,48 @@ export default function ForgotPassword() {
     }
   };
 
-  const handleVerifyOtp = (e) => {
+  const handleOtpPaste = (e) => {
+    const pasted = (e.clipboardData?.getData("text") || "").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
     e.preventDefault();
-    if (otp.join("").length === 6) {
-      setErrorMessage("");
-      setStep(3);
-    } else {
+    const nextOtp = ["", "", "", "", "", ""];
+    for (let i = 0; i < pasted.length; i += 1) {
+      nextOtp[i] = pasted[i];
+    }
+    setOtp(nextOtp);
+    setErrorMessage("");
+    const focusIndex = Math.min(pasted.length, 5);
+    const targetInput = document.getElementById(`otp-input-${focusIndex}`);
+    if (targetInput) targetInput.focus();
+  };
+
+  const handleVerifyOtp = async (e) => {
+    e.preventDefault();
+    const otpCode = otp.join("");
+    if (otpCode.length !== 6) {
       setErrorMessage("Silakan masukkan 6 digit kode OTP secara lengkap");
+      return;
+    }
+
+    setErrorMessage("");
+    setIsSubmitting(true);
+    try {
+      await apiRequest("/api/auth/verify-otp", {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          otp: otpCode,
+        }),
+      });
+      setStep(3);
+    } catch (err) {
+      setErrorMessage(err.message || "Kode OTP tidak valid atau sudah kedaluwarsa.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const [errorMessage, setErrorMessage] = useState("");
-
-  const handleResetPassword = (e) => {
+  const handleResetPassword = async (e) => {
     e.preventDefault();
     if (!newPassword || !confirmPassword) {
       setErrorMessage("Silakan lengkapi kata sandi baru Anda");
@@ -103,14 +147,42 @@ export default function ForgotPassword() {
       setErrorMessage("Konfirmasi kata sandi tidak cocok");
       return;
     }
+
     setErrorMessage("");
-    setStep(4);
+    setIsSubmitting(true);
+    try {
+      await apiRequest("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim().toLowerCase(),
+          otp: otp.join(""),
+          newPassword,
+          confirmPassword,
+        }),
+      });
+      setStep(4);
+    } catch (err) {
+      setErrorMessage(err.message || "Gagal memperbarui kata sandi.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleResendOtp = () => {
-    if (canResend) {
+  const handleResendOtp = async () => {
+    if (!canResend || isSubmitting) return;
+    setErrorMessage("");
+    setIsSubmitting(true);
+    try {
+      await apiRequest("/api/auth/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      setOtp(["", "", "", "", "", ""]);
       setTimer(60);
-      setCanResend(false);
+    } catch (err) {
+      setErrorMessage(err.message || "Gagal mengirim ulang kode OTP.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -264,6 +336,7 @@ export default function ForgotPassword() {
                 <Button
                   fullWidth
                   type="submit"
+                  disabled={isSubmitting}
                   variant="contained"
                   size="medium"
                   sx={{
@@ -283,7 +356,7 @@ export default function ForgotPassword() {
                     },
                   }}
                 >
-                  Kirim Kode OTP
+                  {isSubmitting ? "Mengirim..." : "Kirim Kode OTP"}
                 </Button>
 
                 <Box sx={{ mt: 2.5, textAlign: "center" }}>
@@ -327,6 +400,7 @@ export default function ForgotPassword() {
                       value={digit}
                       onChange={(e) => handleOtpChange(idx, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                      onPaste={handleOtpPaste}
                       inputProps={{
                         maxLength: 1,
                         style: { textAlign: "center", fontSize: "1.25rem", fontWeight: 700, padding: "10px 0" }
@@ -355,6 +429,7 @@ export default function ForgotPassword() {
                 <Button
                   fullWidth
                   type="submit"
+                  disabled={isSubmitting}
                   variant="contained"
                   size="medium"
                   sx={{
@@ -375,7 +450,7 @@ export default function ForgotPassword() {
                     },
                   }}
                 >
-                  Verifikasi OTP
+                  {isSubmitting ? "Memverifikasi..." : "Verifikasi OTP"}
                 </Button>
 
                 <Box sx={{ mt: 2.5, textAlign: "center" }}>
@@ -567,6 +642,7 @@ export default function ForgotPassword() {
                 <Button
                   fullWidth
                   type="submit"
+                  disabled={isSubmitting}
                   variant="contained"
                   size="medium"
                   sx={{
@@ -587,7 +663,7 @@ export default function ForgotPassword() {
                     },
                   }}
                 >
-                  Simpan Kata Sandi Baru
+                  {isSubmitting ? "Menyimpan..." : "Simpan Kata Sandi Baru"}
                 </Button>
               </Box>
             </>

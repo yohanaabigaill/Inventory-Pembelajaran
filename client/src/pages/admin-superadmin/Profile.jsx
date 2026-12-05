@@ -30,11 +30,13 @@ export default function Profile() {
 
   // Role, Inisial Icon, Email & Nama
   const storedEmail = localStorage.getItem('user_email');
+  const storedName = localStorage.getItem('user_name');
+  const storedPhone = localStorage.getItem('user_phone');
   const roleDisplay = isSuperAdmin ? 'Super Admin' : isPeserta ? 'Peserta' : 'Admin';
   const avatarText = isSuperAdmin ? 'SA' : isPeserta ? 'RI' : 'AD';
   const defaultEmail = storedEmail || (isSuperAdmin ? 'superadmin@gmail.com' : isPeserta ? 'ririn@gmail.com' : 'admin@gmail.com');
-  const defaultName = isPeserta ? 'Ririn' : '';
-  const defaultPhone = isPeserta ? '081234567890' : '';
+  const defaultName = storedName || (isPeserta ? 'Ririn' : '');
+  const defaultPhone = storedPhone || (isPeserta ? '081234567890' : '');
 
   // Data profil
   const [profileName, setProfileName] = useState(defaultName);
