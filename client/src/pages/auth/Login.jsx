@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   Box,
   Typography,
@@ -17,44 +17,31 @@ import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined
 import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
 import ErrorOutlineOutlinedIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import Logo from "../../components/Logo";
-
-// 3 Data Akun Demo
-export const DUMMY_USERS = [
-  {
-    role: "super_admin",
-    email: "superadmin@gmail.com",
-    password: "12345678",
-    target: "/dashboard"
-  },
-  {
-    role: "admin",
-    email: "admin@gmail.com",
-    password: "12345678",
-    target: "/dashboard"
-  },
-  {
-    role: "peserta",
-    email: "pembeli@gmail.com",
-    password: "12345678",
-    target: "/katalog-modul"
-  }
-];
+import { apiRequest } from "../../utils/api";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState({});
+  const [rememberMe, setRememberMe] = useState(false);
+  const [errors, setErrors] = useState(() =>
+    location.state?.sessionExpired
+      ? { auth: "Sesi login Anda telah berakhir. Silakan masuk kembali." }
+      : {}
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState("");
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const newErrors = {};
+    const trimmedEmail = email.trim().toLowerCase();
 
-    if (!email.trim()) {
+    if (!trimmedEmail) {
       newErrors.email = "Email wajib diisi";
-    } else if (!email.trim().toLowerCase().endsWith("@gmail.com")) {
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       newErrors.email = "Format email tidak valid";
     }
 
@@ -69,28 +56,39 @@ export default function Login() {
       return;
     }
 
-    const trimmedEmail = email.trim().toLowerCase();
-    const matched = DUMMY_USERS.find(
-      (u) =>
-        (u.email.toLowerCase() === trimmedEmail || (u.role === 'peserta' && trimmedEmail === 'peserta@gmail.com')) &&
-        u.password === password
-    );
-
-    if (!matched) {
-      setErrors({
-        auth: "Email atau password salah. Silakan periksa kembali email dan password Anda."
-      });
-      return;
-    }
-
     setErrors({});
-    localStorage.setItem("user_role", matched.role);
-    localStorage.setItem("user_email", matched.email);
+    setIsSubmitting(true);
 
-    setToast("Berhasil masuk!");
-    setTimeout(() => {
-      navigate(matched.target);
-    }, 1200);
+    try {
+      const data = await apiRequest("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: trimmedEmail, password, rememberMe }),
+      });
+
+      localStorage.setItem("auth_token", data.token);
+      localStorage.setItem("user_role", data.user.role);
+      localStorage.setItem("user_email", data.user.email);
+      localStorage.setItem("user_name", data.user.nama || "");
+      localStorage.setItem("user_id", String(data.user.id));
+      if (data.user.no_hp) {
+        localStorage.setItem("user_phone", data.user.no_hp);
+      } else {
+        localStorage.removeItem("user_phone");
+      }
+
+      setToast(data.message || "Berhasil masuk!");
+      const targetRoute =
+        data.target || (data.user.role === "peserta" ? "/katalog-modul" : "/dashboard");
+      setTimeout(() => {
+        navigate(targetRoute);
+      }, 1000);
+    } catch (err) {
+      setErrors({
+        auth: err.message || "Email atau password salah. Silakan periksa kembali email dan password Anda.",
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -343,6 +341,8 @@ export default function Login() {
                 control={
                   <Checkbox
                     size="small"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
                     sx={{
                       color: "#6b7280",
                       "&.Mui-checked": { color: "#23573c" },
@@ -367,6 +367,7 @@ export default function Login() {
             <Button
               fullWidth
               type="submit"
+              disabled={isSubmitting}
               variant="contained"
               size="medium"
               sx={{
@@ -386,7 +387,7 @@ export default function Login() {
                 },
               }}
             >
-              Masuk
+              {isSubmitting ? "Memproses..." : "Masuk"}
             </Button>
 
             <Box sx={{ mt: 2.2, textAlign: "center" }}>

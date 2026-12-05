@@ -2,8 +2,9 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import pool from './config/database.js';
+import authRoutes from './routes/authRoutes.js';
 
-dotenv.config();
+dotenv.config({ path: new URL('./.env', import.meta.url) });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -15,6 +16,9 @@ app.use(express.urlencoded({ extended: true }));
 
 // Folder static untuk file upload (gambar)
 app.use('/uploads', express.static('uploads'));
+
+// Rute Autentikasi
+app.use('/api/auth', authRoutes);
 
 // Rute tes backend
 app.get('/api/health', async (req, res) => {
