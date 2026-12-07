@@ -231,9 +231,12 @@ export default function Sidebar({
                 type="button"
                 onClick={() => {
                   setShowLogoutModal(false);
+                  localStorage.removeItem('auth_token');
+                  localStorage.removeItem('user_id');
                   localStorage.removeItem('user_role');
                   localStorage.removeItem('user_email');
                   localStorage.removeItem('user_name');
+                  localStorage.removeItem('user_phone');
                   navigate('/login');
                 }}
                 className="btn-danger-red"
