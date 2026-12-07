@@ -339,14 +339,102 @@ export const resetAllDemoData = () => {
   }
 };
 
+// Batas waktu pembayaran Transfer Bank (1 x 24 jam)
+export const PAYMENT_DEADLINE_MS = 24 * 60 * 60 * 1000;
+
+export const REJECTION_TYPES = {
+  INVALID_PROOF: 'bukti_tidak_valid',
+  PARTIAL_PAYMENT: 'nominal_kurang'
+};
+
+export const isTransferBankOrder = (order) =>
+  !order?.metodeBayar || order.metodeBayar === 'Transfer Bank';
+
+export const getOrderProofHistory = (order, fallbackUrl = null) => {
+  if (!order) return [];
+  if (Array.isArray(order.buktiTfList) && order.buktiTfList.length > 0) {
+    return order.buktiTfList;
+  }
+  const url = order.buktiTf || fallbackUrl;
+  if (!url) return [];
+  const s = (order.status || '').trim();
+  const sp = (order.statusPembayaran || '').trim();
+  let proofStatus = 'Menunggu Verifikasi';
+  if (s === 'Ditolak' || s === 'Pembayaran Ditolak' || sp === 'Ditolak') {
+    proofStatus = 'Ditolak';
+  } else if (['Disetujui', 'Diproses', 'Perlu Dikirim', 'Dikirim', 'Selesai'].includes(s) || sp === 'Disetujui') {
+    proofStatus = 'Disetujui';
+  }
+  return [
+    {
+      id: 'proof-1',
+      url,
+      uploadedAt: order.tanggal || '',
+      status: proofStatus,
+      catatan: proofStatus === 'Ditolak' ? (order.alasanPenolakan || '') : ''
+    }
+  ];
+};
+
+export const isOrderExpired = (order, nowMs = Date.now()) => {
+  if (!order || !isTransferBankOrder(order)) return false;
+  const status = (order.status || '').trim();
+  const statusBayar = (order.statusPembayaran || '').trim();
+  if (status === 'Dibatalkan' || status === 'Kedaluwarsa') return false;
+
+  const isBelumBayar =
+    (status === 'Belum Bayar' || statusBayar === 'Belum Bayar') && !order.buktiTf;
+
+  // Penolakan dengan sebagian dana sudah masuk TIDAK boleh auto-kedaluwarsa
+  const isRejectedInvalidProof =
+    (status === 'Ditolak' || status === 'Pembayaran Ditolak' || statusBayar === 'Ditolak') &&
+    order.jenisPenolakan !== REJECTION_TYPES.PARTIAL_PAYMENT;
+
+  if (!isBelumBayar && !isRejectedInvalidProof) return false;
+  if (!order.batasPembayaran) return false;
+  const deadlineMs = new Date(order.batasPembayaran).getTime();
+  return !Number.isNaN(deadlineMs) && nowMs > deadlineMs;
+};
+
+export const formatSisaWaktuBayar = (batasPembayaran, nowMs = Date.now()) => {
+  if (!batasPembayaran) return '';
+  const diff = new Date(batasPembayaran).getTime() - nowMs;
+  if (Number.isNaN(diff) || diff <= 0) return 'Waktu habis';
+  const totalMinutes = Math.floor(diff / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours} jam ${minutes} menit`;
+};
+
+export const syncExpiredOrders = (orders = [], nowMs = Date.now()) => {
+  let hasChanged = false;
+  const nextOrders = orders.map((ord) => {
+    if (isOrderExpired(ord, nowMs)) {
+      hasChanged = true;
+      lepasCadanganStok(ord.items || []);
+      return {
+        ...ord,
+        status: 'Kedaluwarsa',
+        statusPembayaran: 'Kedaluwarsa',
+        statusColor: '#c2410c',
+        statusBg: '#ffedd5'
+      };
+    }
+    return ord;
+  });
+  return { orders: nextOrders, hasChanged };
+};
+
 // Memory Cache Pesanan Sesi Aktif (Tahan saat pindah halaman/kembali, tapi otomatis reset saat Refresh F5)
 let sessionOrdersCache = null;
 
 export const getSessionOrders = (fallback = []) => {
-  if (sessionOrdersCache !== null) {
-    return sessionOrdersCache;
+  const base = sessionOrdersCache !== null ? sessionOrdersCache : fallback;
+  const { orders: synced, hasChanged } = syncExpiredOrders(base);
+  if (hasChanged) {
+    sessionOrdersCache = synced;
   }
-  return fallback;
+  return synced;
 };
 
 export const setSessionOrders = (orders) => {
@@ -363,8 +451,8 @@ export const addSessionOrder = (newOrder, fallback = []) => {
 };
 
 export const updateSessionOrder = (updatedOrder) => {
-  if (!sessionOrdersCache) return;
-  sessionOrdersCache = sessionOrdersCache.map((o) => (o.id === updatedOrder.id ? updatedOrder : o));
+  const current = sessionOrdersCache !== null ? sessionOrdersCache : INITIAL_DEMO_PESANAN;
+  sessionOrdersCache = current.map((o) => (o.id === updatedOrder.id ? updatedOrder : o));
   window.dispatchEvent(new Event('inventory_orders_updated'));
 };
 
@@ -374,6 +462,7 @@ export const INITIAL_DEMO_PESANAN = [
   {
     id: 'ORD-73305405',
     tanggal: '28/10/2026 14:41',
+    batasPembayaran: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString(),
     status: 'Belum Bayar',
     statusPembayaran: 'Belum Bayar',
     statusPengiriman: null,
@@ -531,10 +620,11 @@ export const INITIAL_DEMO_PESANAN = [
     ],
     totalHarga: 100000
   },
-  // Ditolak
+  // Ditolak 1: Bukti tidak valid / Dana belum masuk
   {
     id: 'ORD-39182746',
     tanggal: '22/10/2026 08:50',
+    batasPembayaran: new Date(Date.now() + 23 * 60 * 60 * 1000).toISOString(),
     status: 'Ditolak',
     statusPembayaran: 'Ditolak',
     statusPengiriman: null,
@@ -546,8 +636,18 @@ export const INITIAL_DEMO_PESANAN = [
     metodePengiriman: 'Via Kurir',
     metodeBayar: 'Transfer Bank',
     bankTujuan: '',
-    alasanPenolakan: 'Nominal transfer di bukti struk tidak sesuai dengan total tagihan pesanan.',
+    jenisPenolakan: REJECTION_TYPES.INVALID_PROOF,
+    alasanPenolakan: 'Foto bukti transfer buram dan dana belum ditemukan di mutasi rekening.',
     buktiTf: contohBuktiTf,
+    buktiTfList: [
+      {
+        id: 'proof-1',
+        url: contohBuktiTf,
+        uploadedAt: '22/10/2026 08:50',
+        status: 'Ditolak',
+        catatan: 'Foto bukti transfer buram dan dana belum ditemukan di mutasi rekening.'
+      }
+    ],
     biayaKirim: 10000,
     items: [
       {
@@ -560,6 +660,46 @@ export const INITIAL_DEMO_PESANAN = [
       }
     ],
     totalHarga: 50000
+  },
+  // Ditolak 2: Nominal transfer kurang (Dana sudah masuk sebagian)
+  {
+    id: 'ORD-39182810',
+    tanggal: '21/10/2026 14:20',
+    status: 'Ditolak',
+    statusPembayaran: 'Ditolak',
+    statusPengiriman: null,
+    statusColor: '#dc2626',
+    statusBg: '#fee2e2',
+    namaPenerima: 'Ahmad Fauzi',
+    noHp: '081234567890',
+    alamat: 'Jl. Melati No. 45, RT 02/RW 05, Pekanbaru',
+    metodePengiriman: 'Via Kurir',
+    metodeBayar: 'Transfer Bank',
+    bankTujuan: '',
+    jenisPenolakan: REJECTION_TYPES.PARTIAL_PAYMENT,
+    alasanPenolakan: 'Nominal transfer baru masuk Rp 100.000, kurang Rp 10.000 dari total tagihan Rp 110.000.',
+    buktiTf: contohBuktiTf,
+    buktiTfList: [
+      {
+        id: 'proof-1',
+        url: contohBuktiTf,
+        uploadedAt: '21/10/2026 14:20',
+        status: 'Ditolak',
+        catatan: 'Nominal transfer baru masuk Rp 100.000, kurang Rp 10.000 dari total tagihan Rp 110.000.'
+      }
+    ],
+    biayaKirim: 10000,
+    items: [
+      {
+        id: 3,
+        nama: 'Al Hisan 1',
+        kategori: 'Al Hisan',
+        hargaJual: 25000,
+        qty: 4,
+        cover: coverAlHisan1
+      }
+    ],
+    totalHarga: 110000
   },
   // Dibatalkan
   {
@@ -586,6 +726,36 @@ export const INITIAL_DEMO_PESANAN = [
         hargaJual: 40000,
         qty: 1,
         cover: coverTahmidi
+      }
+    ],
+    totalHarga: 50000
+  },
+  // Kedaluwarsa (melewati batas waktu 1 x 24 jam Transfer Bank)
+  {
+    id: 'ORD-19283745',
+    tanggal: '18/10/2026 09:00',
+    batasPembayaran: '2026-10-19T09:00:00.000Z',
+    status: 'Kedaluwarsa',
+    statusPembayaran: 'Kedaluwarsa',
+    statusPengiriman: null,
+    statusColor: '#c2410c',
+    statusBg: '#ffedd5',
+    namaPenerima: 'Siti Aminah',
+    noHp: '081277665544',
+    alamat: 'Jl. Hang Tuah No. 9, Batam Center, Batam',
+    metodePengiriman: 'Via Kurir',
+    metodeBayar: 'Transfer Bank',
+    bankTujuan: '',
+    buktiTf: null,
+    biayaKirim: 10000,
+    items: [
+      {
+        id: 1,
+        nama: 'Asasi',
+        kategori: 'Al Haqq',
+        hargaJual: 40000,
+        qty: 1,
+        cover: coverAsasi
       }
     ],
     totalHarga: 50000

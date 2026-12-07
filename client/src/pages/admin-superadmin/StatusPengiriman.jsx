@@ -1422,7 +1422,7 @@ export default function StatusPengiriman() {
     <div style={styles.layoutContainer}>
       {/* Sidebar */}
       <Sidebar
-        activeMenu="Pesanan & Kirim"
+        activeMenu="Pembayaran dan Pengiriman"
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
       />
@@ -1430,7 +1430,7 @@ export default function StatusPengiriman() {
       <div style={styles.mainWrapper}>
         {/* Navbar */}
         <Navbar
-          title="Pesanan & Pengiriman"
+          title="Pembayaran dan Pengiriman"
           onToggleSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
         />
 
