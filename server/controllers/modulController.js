@@ -11,7 +11,7 @@ const parsePositiveId = (rawId) => {
 };
 
 // Menghitung status stok modul secara dinamis berdasarkan stok tersedia
-const computeModulStatus = (stokFisik, stokReserved = 0) => {
+export const computeModulStatus = (stokFisik, stokReserved = 0) => {
   const tersedia = Math.max(0, Number(stokFisik || 0) - Number(stokReserved || 0));
   if (tersedia === 0) return 'Habis';
   if (tersedia <= STOK_MENIPIS_THRESHOLD) return 'Stok Menipis';
