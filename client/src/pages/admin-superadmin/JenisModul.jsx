@@ -1,26 +1,18 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import AddOutlinedIcon from '@mui/icons-material/AddOutlined';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 
-// Jenis Modul
-const INITIAL_JENIS = [
-  { id: 1, nama: 'Al Haqq' },
-  { id: 2, nama: 'Al Hisan' },
-  { id: 3, nama: 'Tahsin Usmani' },
-  { id: 4, nama: 'RSQ Kids' },
-  { id: 5, nama: 'Umum' },
-  { id: 6, nama: 'Al Quran Wakaf' },
-  { id: 7, nama: 'Al Quran' }
-];
-
 export default function JenisModul() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [jenisList, setJenisList] = useState(INITIAL_JENIS);
+  const [jenisList, setJenisList] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
@@ -50,7 +42,26 @@ export default function JenisModul() {
   };
 
   useEffect(() => {
+    let isMounted = true;
+
+    const fetchJenisModul = async () => {
+      setIsLoading(true);
+      try {
+        const res = await apiRequest('/api/jenis-modul');
+        if (!isMounted) return;
+        setJenisList(Array.isArray(res?.data) ? res.data : []);
+      } catch (err) {
+        if (!isMounted) return;
+        showToast(err.message || 'Gagal memuat data jenis modul.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    fetchJenisModul();
+
     return () => {
+      isMounted = false;
       if (toastTimeoutRef.current) {
         clearTimeout(toastTimeoutRef.current);
       }
@@ -61,16 +72,17 @@ export default function JenisModul() {
   const filteredList = useMemo(() => {
     return jenisList.filter((item) => {
       const q = searchQuery.toLowerCase();
-      return item.nama.toLowerCase().includes(q);
+      return (item.nama || item.nama_jenis || '').toLowerCase().includes(q);
     });
   }, [jenisList, searchQuery]);
 
   // Pagination
   const totalPages = Math.ceil(filteredList.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedList = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
+    const start = (safeCurrentPage - 1) * itemsPerPage;
     return filteredList.slice(start, start + itemsPerPage);
-  }, [filteredList, currentPage]);
+  }, [filteredList, safeCurrentPage]);
 
   // Open Modal Tambah
   const handleOpenAdd = () => {
@@ -92,10 +104,13 @@ export default function JenisModul() {
   };
 
   // Tombol Simpan
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const errors = {};
-    if (!formData.nama.trim()) {
+    const trimmedNama = formData.nama.trim();
+    if (!trimmedNama) {
       errors.nama = 'Nama jenis modul wajib diisi';
     }
 
@@ -104,28 +119,43 @@ export default function JenisModul() {
       return;
     }
 
-    const trimmedNama = formData.nama.trim();
+    setIsSubmitting(true);
+    try {
+      if (modalMode === 'add') {
+        const res = await apiRequest('/api/jenis-modul', {
+          method: 'POST',
+          body: JSON.stringify({ nama: trimmedNama }),
+        });
+        if (res?.data) {
+          const nextLength = jenisList.length + 1;
+          setJenisList((prev) => [...prev, res.data]);
+          if (!searchQuery.trim()) {
+            setCurrentPage(Math.ceil(nextLength / itemsPerPage) || 1);
+          }
+        }
+        showToast(res?.message || 'Jenis modul berhasil ditambahkan!', 'success');
+      } else {
+        const res = await apiRequest(`/api/jenis-modul/${formData.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ nama: trimmedNama }),
+        });
+        const updatedItem = res?.data || { id: formData.id, nama: trimmedNama };
+        setJenisList((prev) =>
+          prev.map((item) => (item.id === formData.id ? { ...item, ...updatedItem } : item))
+        );
+        showToast(res?.message || 'Jenis modul berhasil diperbarui!', 'success');
+      }
 
-    if (modalMode === 'add') {
-      const newId = Date.now();
-      const newItem = {
-        id: newId,
-        nama: trimmedNama
-      };
-      setJenisList((prev) => [newItem, ...prev]);
-      showToast('Jenis modul berhasil ditambahkan!', 'success');
-    } else {
-      setJenisList((prev) =>
-        prev.map((item) =>
-          item.id === formData.id
-            ? { ...item, nama: trimmedNama }
-            : item
-        )
-      );
-      showToast('Jenis modul berhasil diperbarui!', 'success');
+      setIsModalOpen(false);
+    } catch (err) {
+      if (err.field) {
+        setFormErrors({ [err.field]: err.message });
+      } else {
+        showToast(err.message || 'Gagal menyimpan jenis modul.', 'error');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setIsModalOpen(false);
   };
 
   // Request Delete
@@ -135,12 +165,25 @@ export default function JenisModul() {
   };
 
   // Konfirmasi Hapus
-  const handleConfirmDelete = () => {
-    if (!itemToDelete) return;
-    setJenisList((prev) => prev.filter((item) => item.id !== itemToDelete.id));
-    showToast('Jenis modul berhasil dihapus!', 'success');
-    setIsDeleteModalOpen(false);
-    setItemToDelete(null);
+  const handleConfirmDelete = async () => {
+    if (!itemToDelete || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest(`/api/jenis-modul/${itemToDelete.id}`, {
+        method: 'DELETE',
+      });
+      setJenisList((prev) => prev.filter((item) => item.id !== itemToDelete.id));
+      showToast(res?.message || 'Jenis modul berhasil dihapus!', 'success');
+      setIsDeleteModalOpen(false);
+      setItemToDelete(null);
+    } catch (err) {
+      setIsDeleteModalOpen(false);
+      setItemToDelete(null);
+      showToast(err.message || 'Gagal menghapus jenis modul.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -227,9 +270,15 @@ export default function JenisModul() {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedList.length > 0 ? (
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={3} style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                        Memuat data jenis modul...
+                      </td>
+                    </tr>
+                  ) : paginatedList.length > 0 ? (
                     paginatedList.map((item, index) => {
-                      const rowNumber = (currentPage - 1) * itemsPerPage + index + 1;
+                      const rowNumber = (safeCurrentPage - 1) * itemsPerPage + index + 1;
                       return (
                         <tr key={item.id} style={styles.tr}>
                           {/* NO */}
@@ -273,7 +322,9 @@ export default function JenisModul() {
                   ) : (
                     <tr>
                       <td colSpan={3} style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
-                        Tidak ada jenis modul yang cocok dengan pencarian.
+                        {searchQuery
+                          ? 'Tidak ada jenis modul yang cocok dengan pencarian.'
+                          : 'Belum ada data jenis modul.'}
                       </td>
                     </tr>
                   )}
@@ -284,14 +335,14 @@ export default function JenisModul() {
             {/* Pagination */}
             <div className="pagination-responsive" style={styles.cardFooter}>
               <div style={styles.pageInfo}>
-                {filteredList.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} - {Math.min(currentPage * itemsPerPage, filteredList.length)} dari {filteredList.length}
+                {filteredList.length > 0 ? (safeCurrentPage - 1) * itemsPerPage + 1 : 0} - {Math.min(safeCurrentPage * itemsPerPage, filteredList.length)} dari {filteredList.length}
               </div>
               <div style={styles.paginationButtons}>
                 <button
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
                   className="btn-page-arrow"
-                  style={{ ...styles.btnPageArrow, opacity: currentPage === 1 ? 0.4 : 1 }}
+                  style={{ ...styles.btnPageArrow, opacity: safeCurrentPage === 1 ? 0.4 : 1 }}
                 >
                   &lt;
                 </button>
@@ -299,20 +350,20 @@ export default function JenisModul() {
                   <button
                     key={num}
                     onClick={() => setCurrentPage(num)}
-                    className={`btn-page-num ${currentPage === num ? 'active' : ''}`}
+                    className={`btn-page-num ${safeCurrentPage === num ? 'active' : ''}`}
                     style={{
                       ...styles.btnPageNum,
-                      ...(currentPage === num ? styles.btnPageNumActive : {})
+                      ...(safeCurrentPage === num ? styles.btnPageNumActive : {})
                     }}
                   >
                     {num}
                   </button>
                 ))}
                 <button
-                  disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
                   className="btn-page-arrow"
-                  style={{ ...styles.btnPageArrow, opacity: currentPage === totalPages ? 0.4 : 1 }}
+                  style={{ ...styles.btnPageArrow, opacity: safeCurrentPage === totalPages ? 0.4 : 1 }}
                 >
                   &gt;
                 </button>
@@ -363,14 +414,20 @@ export default function JenisModul() {
               <div style={styles.modalFooterBar}>
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setIsModalOpen(false)}
                   className="btn-secondary-outline"
                   style={styles.btnModalCancel}
                 >
                   Batal
                 </button>
-                <button type="submit" className="btn-primary-green" style={styles.btnModalSave}>
-                  Simpan
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="btn-primary-green"
+                  style={styles.btnModalSave}
+                >
+                  {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
@@ -403,6 +460,7 @@ export default function JenisModul() {
             <div style={styles.deleteModalActions}>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => {
                   setIsDeleteModalOpen(false);
                   setItemToDelete(null);
@@ -414,11 +472,12 @@ export default function JenisModul() {
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={handleConfirmDelete}
                 className="btn-danger-red"
                 style={styles.btnDeleteConfirm}
               >
-                Hapus
+                {isSubmitting ? 'Menghapus...' : 'Hapus'}
               </button>
             </div>
           </div>

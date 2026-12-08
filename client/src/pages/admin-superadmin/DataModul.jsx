@@ -1,15 +1,7 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { getStoredModuls, saveStoredModuls, getStokTersedia } from '../../utils/stockManager';
-import coverAsasi from '../../assets/asasi.jpg';
-import coverTahmidi from '../../assets/tahmidi.jpg';
-import coverAlHisan1 from '../../assets/alhisan1.jpg';
-import coverBukuDoa from '../../assets/bukudoa.jpg';
-import coverMushafAshShahibA5 from '../../assets/mushaf_ash_shahib_a5.jpg';
-import coverMushafAlKamilA5 from '../../assets/mushaf_al_kamil_a5.jpg';
-import coverMushafAshShahibA6 from '../../assets/mushaf_ash_shahib_a6.jpg';
-import coverUtsmani1 from '../../assets/utsmani1.jpg';
+import { apiRequest } from '../../utils/api';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 
@@ -41,7 +33,16 @@ function CustomDropdown({
     setIsOpen(false);
   };
 
-  const displayLabel = typeof value === 'string' ? value : (value?.label || value);
+  const matchedOpt = options.find((opt) =>
+    typeof opt === 'object' ? opt.value === value : opt === value
+  );
+  const displayLabel = matchedOpt
+    ? typeof matchedOpt === 'object'
+      ? matchedOpt.label
+      : matchedOpt
+    : typeof value === 'object'
+      ? value?.label
+      : value || 'Pilih opsi';
 
   return (
     <div
@@ -135,20 +136,6 @@ function CustomDropdown({
   );
 }
 
-// Filter jenis
-const KATEGORI_OPTIONS = [
-  'Semua Jenis',
-  'Al Haqq',
-  'Al Hisan',
-  'Tahsin Usmani',
-  'RSQ Kids',
-  'Umum',
-  'Al Quran Wakaf',
-  'Al Quran'
-];
-
-// Filter status
-const MODAL_KATEGORI_OPTIONS = KATEGORI_OPTIONS.filter(opt => opt !== 'Semua Jenis');
 const STATUS_OPTIONS = [
   'Semua Status',
   'Tersedia',
@@ -159,120 +146,40 @@ const STATUS_OPTIONS = [
 // Nilai awal form data
 const INITIAL_FORM_DATA = {
   nama: '',
-  kategori: 'Al Haqq',
+  jenisId: '',
   hpp: '',
   hargaJual: '',
   stok: '',
   cover: null,
+  coverFile: null,
 };
 
 const INITIAL_FORM_ERRORS = {
   nama: '',
+  kategori: '',
   hpp: '',
   hargaJual: '',
   stok: '',
   cover: ''
 };
 
+const getStokTersedia = (item) => {
+  if (item.stokTersedia !== undefined && item.stokTersedia !== null) {
+    return Number(item.stokTersedia);
+  }
+  const fisik = Number(item.stokFisik !== undefined ? item.stokFisik : item.stok || 0);
+  const reserved = Number(item.stokReserved || 0);
+  return Math.max(0, fisik - reserved);
+};
+
 export default function DataModul() {
   const fileInputRef = useRef(null);
 
-  // Data Modul
-  const [modulList, setModulList] = useState(() => getStoredModuls());
-  useEffect(() => {
-    const handleSync = () => {
-      setModulList(getStoredModuls());
-    };
-    window.addEventListener('inventory_moduls_updated', handleSync);
-    window.addEventListener('storage', handleSync);
-    return () => {
-      window.removeEventListener('inventory_moduls_updated', handleSync);
-      window.removeEventListener('storage', handleSync);
-    };
-  }, []);
-
-  const [, _setUnusedDummy] = useState([
-    {
-      id: 1,
-      nama: 'Asasi',
-      kategori: 'Al Haqq',
-      hpp: 40000,
-      hargaJual: 40000,
-      stok: 240,
-      status: 'Tersedia',
-      cover: coverAsasi
-    },
-    {
-      id: 2,
-      nama: 'Tahmidi',
-      kategori: 'Al Haqq',
-      hpp: 40000,
-      hargaJual: 40000,
-      stok: 5,
-      status: 'Stok Menipis',
-      cover: coverTahmidi
-    },
-    {
-      id: 3,
-      nama: 'Al Hisan 1',
-      kategori: 'Al Hisan',
-      hpp: 25000,
-      hargaJual: 25000,
-      stok: 150,
-      status: 'Tersedia',
-      cover: coverAlHisan1
-    },
-    {
-      id: 4,
-      nama: 'Utsmani 1',
-      kategori: 'Tahsin Usmani',
-      hpp: 25000,
-      hargaJual: 25000,
-      stok: 0,
-      status: 'Habis',
-      cover: coverUtsmani1
-    },
-    {
-      id: 5,
-      nama: 'Buku Doa',
-      kategori: 'RSQ Kids',
-      hpp: 15000,
-      hargaJual: 15000,
-      stok: 4,
-      status: 'Stok Menipis',
-      cover: coverBukuDoa
-    },
-    {
-      id: 6,
-      nama: 'Mushaf Ash Shahib A5 Terjemah',
-      kategori: 'Al Quran Wakaf',
-      hpp: 115000,
-      hargaJual: 115000,
-      stok: 220,
-      status: 'Tersedia',
-      cover: coverMushafAshShahibA5
-    },
-    {
-      id: 7,
-      nama: 'Mushaf Al Kamil A5 Terjemah',
-      kategori: 'Al Quran',
-      hpp: 115000,
-      hargaJual: 115000,
-      stok: 115,
-      status: 'Tersedia',
-      cover: coverMushafAlKamilA5
-    },
-    {
-      id: 8,
-      nama: 'Mushaf Ash Shahib A6 Terjemah',
-      kategori: 'Al Quran',
-      hpp: 80000,
-      hargaJual: 80000,
-      stok: 95,
-      status: 'Tersedia',
-      cover: coverMushafAshShahibA6
-    }
-  ]);
+  // Data Modul & Jenis Modul dari API
+  const [modulList, setModulList] = useState([]);
+  const [jenisList, setJenisList] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Search dan Filter
   const [searchTerm, setSearchTerm] = useState('');
@@ -280,10 +187,6 @@ export default function DataModul() {
   const [selectedStatus, setSelectedStatus] = useState('Semua Status');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedKategori, selectedStatus]);
 
   // Modal Tambah dan Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -310,10 +213,44 @@ export default function DataModul() {
   };
 
   useEffect(() => {
+    let isMounted = true;
+
+    const loadInitialData = async () => {
+      setIsLoading(true);
+      try {
+        const [modulRes, jenisRes] = await Promise.all([
+          apiRequest('/api/modul'),
+          apiRequest('/api/jenis-modul'),
+        ]);
+        if (!isMounted) return;
+        setModulList(Array.isArray(modulRes?.data) ? modulRes.data : []);
+        setJenisList(Array.isArray(jenisRes?.data) ? jenisRes.data : []);
+      } catch (err) {
+        if (!isMounted) return;
+        showNotification(err.message || 'Gagal memuat data modul.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadInitialData();
+
     return () => {
+      isMounted = false;
       if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
     };
   }, []);
+
+  const jenisFilterOptions = useMemo(() => {
+    return [
+      { value: 'Semua Jenis', label: 'Semua Jenis' },
+      ...jenisList.map((j) => ({ value: j.id, label: j.nama })),
+    ];
+  }, [jenisList]);
+
+  const jenisFormOptions = useMemo(() => {
+    return jenisList.map((j) => ({ value: j.id, label: j.nama }));
+  }, [jenisList]);
 
   // Validasi rupiah pada HPP dan harga jual
   const formatNumberDots = (val) => {
@@ -358,10 +295,14 @@ export default function DataModul() {
         return;
       }
 
+      if (formData.cover && formData.cover.startsWith('blob:')) {
+        URL.revokeObjectURL(formData.cover);
+      }
       const imageUrl = URL.createObjectURL(file);
       setFormData(prev => ({
         ...prev,
-        cover: imageUrl
+        cover: imageUrl,
+        coverFile: file
       }));
       setFormErrors(prev => ({ ...prev, cover: '' }));
       e.target.value = '';
@@ -372,6 +313,9 @@ export default function DataModul() {
     setFormData(prev => ({ ...prev, [field]: value }));
     if (formErrors[field]) {
       setFormErrors(prev => ({ ...prev, [field]: '' }));
+    }
+    if (field === 'jenisId' && formErrors.kategori) {
+      setFormErrors(prev => ({ ...prev, kategori: '' }));
     }
   };
 
@@ -392,7 +336,10 @@ export default function DataModul() {
   const handleOpenAdd = () => {
     setEditingModul(null);
     setFormErrors(INITIAL_FORM_ERRORS);
-    setFormData(INITIAL_FORM_DATA);
+    setFormData({
+      ...INITIAL_FORM_DATA,
+      jenisId: jenisList[0]?.id || '',
+    });
     setIsModalOpen(true);
   };
 
@@ -401,20 +348,23 @@ export default function DataModul() {
     setEditingModul(modul);
     setFormErrors(INITIAL_FORM_ERRORS);
     setFormData({
-      nama: modul.nama || '',
-      kategori: modul.kategori || 'Al Haqq',
+      nama: modul.nama || modul.judul_modul || '',
+      jenisId: modul.jenis_id || jenisList.find(j => j.nama === modul.kategori)?.id || '',
       hpp: modul.hpp ? formatNumberDots(modul.hpp) : '',
       hargaJual: modul.hargaJual ? formatNumberDots(modul.hargaJual) : '',
-      stok: modul.stok !== undefined ? modul.stok : '',
-      minRestock: modul.minRestock || 50,
-      deskripsi: modul.deskripsi || '',
-      cover: modul.cover || null
+      stok: modul.stokFisik !== undefined ? modul.stokFisik : (modul.stok !== undefined ? modul.stok : ''),
+      cover: modul.cover || null,
+      coverFile: null,
     });
     setIsModalOpen(true);
   };
 
   // Tutup Modal Tambah dan Edit
   const handleCloseModal = () => {
+    if (isSubmitting) return;
+    if (formData.cover && formData.cover.startsWith('blob:')) {
+      URL.revokeObjectURL(formData.cover);
+    }
     setIsModalOpen(false);
     setEditingModul(null);
     setFormErrors(INITIAL_FORM_ERRORS);
@@ -426,26 +376,41 @@ export default function DataModul() {
     setDeleteConfirmId(id);
   };
 
-  const handleConfirmDelete = () => {
-    if (deleteConfirmId !== null && deleteConfirmId !== undefined) {
-      const nextList = modulList.filter(item => item.id !== deleteConfirmId);
-      setModulList(nextList);
-      saveStoredModuls(nextList);
+  const handleConfirmDelete = async () => {
+    if (deleteConfirmId === null || deleteConfirmId === undefined || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest(`/api/modul/${deleteConfirmId}`, {
+        method: 'DELETE',
+      });
+      setModulList(prev => prev.filter(item => item.id !== deleteConfirmId));
       setDeleteConfirmId(null);
-      showNotification('Modul berhasil dihapus!', 'success');
+      showNotification(res?.message || 'Modul berhasil dihapus!', 'success');
+    } catch (err) {
+      setDeleteConfirmId(null);
+      showNotification(err.message || 'Gagal menghapus modul.', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   // Batalkan hapus modul
   const handleCancelDelete = () => {
+    if (isSubmitting) return;
     setDeleteConfirmId(null);
   };
-  const handleSave = (e) => {
+
+  const handleSave = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
     const errors = {};
     if (!formData.nama || !formData.nama.trim()) {
       errors.nama = 'Judul modul wajib diisi';
+    }
+    if (!formData.jenisId) {
+      errors.kategori = 'Jenis modul wajib dipilih';
     }
 
     // Validasi nominal Rupiah pada HPP dan Harga Jual
@@ -466,10 +431,14 @@ export default function DataModul() {
     const hargaErr = validatePrice(formData.hargaJual, 'Harga jual');
     if (hargaErr) errors.hargaJual = hargaErr;
 
-    if (formData.stok === '' || formData.stok === null || formData.stok === undefined) {
-      errors.stok = 'Stok modul wajib diisi';
+    if (!editingModul) {
+      if (formData.stok === '' || formData.stok === null || formData.stok === undefined) {
+        errors.stok = 'Stok modul wajib diisi';
+      } else if (Number(formData.stok) < 0) {
+        errors.stok = 'Stok modul minimal 0';
+      }
     }
-    if (!formData.cover) {
+    if (!formData.cover && !formData.coverFile) {
       errors.cover = 'Foto modul wajib diunggah';
     }
 
@@ -481,88 +450,96 @@ export default function DataModul() {
 
     const hppNum = parseNumberOnly(formData.hpp);
     const hargaNum = parseNumberOnly(formData.hargaJual);
-    const stokNum = Number(formData.stok);
-    const minRestockNum = Number(formData.minRestock) || 50;
 
-    let status = 'Tersedia';
-    const reserved = editingModul?.stokReserved || 0;
-    const stokTersedia = Math.max(0, stokNum - reserved);
-    if (stokTersedia === 0) status = 'Habis';
-    else if (stokTersedia <= minRestockNum) status = 'Stok Menipis';
-
-    if (editingModul) {
-      setModulList(prev =>
-        prev.map(item =>
-          item.id === editingModul.id
-            ? {
-                ...item,
-                ...formData,
-                id: editingModul.id,
-                hpp: hppNum,
-                hargaJual: hargaNum,
-                stokFisik: stokNum,
-                stokReserved: reserved,
-                stok: stokNum,
-                minRestock: minRestockNum,
-                status
-              }
-            : item
-        )
-      );
-    } else {
-      const newItem = {
-        ...formData,
-        id: Date.now(),
-        hpp: hppNum,
-        hargaJual: hargaNum,
-        stok: stokNum,
-        minRestock: minRestockNum,
-        status
-      };
-      setModulList(prev => {
-        const next = [newItem, ...prev];
-        saveStoredModuls(next);
-        return next;
-      });
+    const payload = new FormData();
+    payload.append('judul_modul', formData.nama.trim());
+    payload.append('jenis_id', String(formData.jenisId));
+    payload.append('hpp', String(hppNum));
+    payload.append('harga_jual', String(hargaNum));
+    if (!editingModul) {
+      payload.append('stok_fisik', String(Number(formData.stok)));
+    }
+    if (formData.coverFile) {
+      payload.append('cover', formData.coverFile);
     }
 
-    if (editingModul) {
-      saveStoredModuls(modulList.map(item => item.id === editingModul.id ? { ...item, ...formData, id: editingModul.id, hpp: hppNum, hargaJual: hargaNum, stokFisik: stokNum, stokReserved: reserved, stok: stokNum, minRestock: minRestockNum, status } : item));
+    setIsSubmitting(true);
+    try {
+      if (editingModul) {
+        const res = await apiRequest(`/api/modul/${editingModul.id}`, {
+          method: 'PUT',
+          body: payload,
+        });
+        if (res?.data) {
+          setModulList(prev =>
+            prev.map(item => (item.id === editingModul.id ? res.data : item))
+          );
+        }
+        if (formData.cover && formData.cover.startsWith('blob:')) {
+          URL.revokeObjectURL(formData.cover);
+        }
+        setIsModalOpen(false);
+        setEditingModul(null);
+        setFormData(INITIAL_FORM_DATA);
+        showNotification(res?.message || 'Modul berhasil diperbarui!', 'success');
+      } else {
+        const res = await apiRequest('/api/modul', {
+          method: 'POST',
+          body: payload,
+        });
+        if (res?.data) {
+          const nextLength = modulList.length + 1;
+          setModulList(prev => [...prev, res.data]);
+          if (
+            !searchTerm.trim() &&
+            selectedKategori === 'Semua Jenis' &&
+            selectedStatus === 'Semua Status'
+          ) {
+            setCurrentPage(Math.ceil(nextLength / itemsPerPage) || 1);
+          }
+        }
+        if (formData.cover && formData.cover.startsWith('blob:')) {
+          URL.revokeObjectURL(formData.cover);
+        }
+        setIsModalOpen(false);
+        setEditingModul(null);
+        setFormData(INITIAL_FORM_DATA);
+        showNotification(res?.message || 'Modul berhasil ditambahkan!', 'success');
+      }
+    } catch (err) {
+      if (err.field) {
+        setFormErrors(prev => ({ ...prev, [err.field]: err.message }));
+      } else {
+        showNotification(err.message || 'Gagal menyimpan data modul.', 'error');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-
-    handleCloseModal();
-    showNotification(
-      editingModul ? 'Modul berhasil diperbarui!' : 'Modul berhasil ditambahkan!',
-      'success'
-    );
   };
 
   // Helper status dinamis berdasarkan ketersediaan stok
   const getDynamicStatus = (item) => {
     const tersedia = getStokTersedia(item);
     if (tersedia === 0) return 'Habis';
-    if (tersedia <= (item.minRestock || 10)) return 'Stok Menipis';
-    return 'Tersedia';
+    if (tersedia <= 5) return 'Stok Menipis';
+    return item.status || 'Tersedia';
   };
 
   // Filter data modul berdasarkan pencarian, kategori, dan status
   const filteredList = modulList.filter(item => {
-    const matchSearch = item.nama.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchKategori = selectedKategori === 'Semua Jenis' || item.kategori === selectedKategori;
+    const matchSearch = (item.nama || item.judul_modul || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchKategori =
+      selectedKategori === 'Semua Jenis' ||
+      Number(item.jenis_id) === Number(selectedKategori);
     const matchStatus = selectedStatus === 'Semua Status' || getDynamicStatus(item) === selectedStatus;
     return matchSearch && matchKategori && matchStatus;
   });
 
   // Pagination (1-10)
   const totalPages = Math.ceil(filteredList.length / itemsPerPage) || 1;
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
   const paginatedList = filteredList.slice(startIndex, startIndex + itemsPerPage);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [filteredList.length, totalPages, currentPage]);
 
   // Validasi Format Rupiah
   const formatRupiah = (number) => {
@@ -617,7 +594,10 @@ export default function DataModul() {
                   type="text"
                   placeholder="Cari judul modul..."
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => {
+                    setSearchTerm(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="search-input-responsive"
                   style={styles.searchInput}
                 />
@@ -626,8 +606,11 @@ export default function DataModul() {
               {/* Dropdown */}
               <CustomDropdown
                 value={selectedKategori}
-                onChange={(val) => setSelectedKategori(val)}
-                options={KATEGORI_OPTIONS}
+                onChange={(val) => {
+                  setSelectedKategori(val);
+                  setCurrentPage(1);
+                }}
+                options={jenisFilterOptions}
                 className="select-wrapper-responsive"
                 style={{ width: '180px' }}
                 selectStyle={styles.customSelect}
@@ -636,7 +619,10 @@ export default function DataModul() {
 
               <CustomDropdown
                 value={selectedStatus}
-                onChange={(val) => setSelectedStatus(val)}
+                onChange={(val) => {
+                  setSelectedStatus(val);
+                  setCurrentPage(1);
+                }}
                 options={STATUS_OPTIONS}
                 className="select-wrapper-responsive"
                 style={{ width: '160px' }}
@@ -673,7 +659,13 @@ export default function DataModul() {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedList.map((item, index) => {
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan="9" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                        Memuat data modul...
+                      </td>
+                    </tr>
+                  ) : paginatedList.map((item, index) => {
                     const rowNumber = startIndex + index + 1;
                     return (
                       <tr key={item.id} style={styles.tr}>
@@ -684,11 +676,17 @@ export default function DataModul() {
 
                         {/* FOTO */}
                         <td style={{ ...styles.td, textAlign: 'center' }}>
-                          <img
-                            src={item.cover}
-                            alt={item.nama || "Cover Modul"}
-                            style={styles.coverThumb}
-                          />
+                          {item.cover ? (
+                            <img
+                              src={item.cover}
+                              alt={item.nama || "Cover Modul"}
+                              style={styles.coverThumb}
+                            />
+                          ) : (
+                            <div style={{ ...styles.coverThumb, backgroundColor: '#ebf2ed', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#5b7566', fontSize: '10px', fontWeight: '600' }}>
+                              No Img
+                            </div>
+                          )}
                         </td>
 
                         {/* Judul Modul */}
@@ -766,10 +764,12 @@ export default function DataModul() {
                     );
                   })}
 
-                  {filteredList.length === 0 && (
+                  {!isLoading && filteredList.length === 0 && (
                     <tr>
                       <td colSpan="9" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
-                        Tidak ada data modul yang sesuai dengan pencarian.
+                        {searchTerm || selectedKategori !== 'Semua Jenis' || selectedStatus !== 'Semua Status'
+                          ? 'Tidak ada data modul yang sesuai dengan pencarian.'
+                          : 'Belum ada data modul.'}
                       </td>
                     </tr>
                   )}
@@ -784,13 +784,13 @@ export default function DataModul() {
               </div>
               <div style={styles.pageButtons}>
                 <button
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={safeCurrentPage === 1}
+                  onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
                   className="btn-page-arrow"
                   style={{
                     ...styles.btnPageArrowWhite,
-                    opacity: currentPage === 1 ? 0.4 : 1,
-                    cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+                    opacity: safeCurrentPage === 1 ? 0.4 : 1,
+                    cursor: safeCurrentPage === 1 ? 'not-allowed' : 'pointer'
                   }}
                 >
                   &lt;
@@ -799,20 +799,20 @@ export default function DataModul() {
                   <button
                     key={num}
                     onClick={() => setCurrentPage(num)}
-                    className={`btn-page-num ${currentPage === num ? 'active' : ''}`}
-                    style={currentPage === num ? styles.btnPageNumGreen : styles.btnPageNumWhite}
+                    className={`btn-page-num ${safeCurrentPage === num ? 'active' : ''}`}
+                    style={safeCurrentPage === num ? styles.btnPageNumGreen : styles.btnPageNumWhite}
                   >
                     {num}
                   </button>
                 ))}
                 <button
-                  disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={safeCurrentPage === totalPages}
+                  onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
                   className="btn-page-arrow"
                   style={{
                     ...styles.btnPageArrowWhite,
-                    opacity: currentPage === totalPages ? 0.4 : 1,
-                    cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
+                    opacity: safeCurrentPage === totalPages ? 0.4 : 1,
+                    cursor: safeCurrentPage === totalPages ? 'not-allowed' : 'pointer'
                   }}
                 >
                   &gt;
@@ -866,12 +866,18 @@ export default function DataModul() {
                 <div style={styles.formGroup}>
                   <label style={styles.label}>Jenis</label>
                   <CustomDropdown
-                    value={formData.kategori}
-                    onChange={(val) => handleInputChange('kategori', val)}
-                    options={MODAL_KATEGORI_OPTIONS}
-                    selectStyle={styles.modalSelect}
+                    value={formData.jenisId}
+                    onChange={(val) => handleInputChange('jenisId', val)}
+                    options={jenisFormOptions}
+                    selectStyle={{
+                      ...styles.modalSelect,
+                      borderColor: formErrors.kategori ? '#ef4444' : '#23573c'
+                    }}
                     arrowColor="#23573c"
                   />
+                  {formErrors.kategori && (
+                    <span style={styles.errorText}>{formErrors.kategori}</span>
+                  )}
                 </div>
 
                 {/* HPP and Harga Jual */}
@@ -917,15 +923,21 @@ export default function DataModul() {
                   <label style={styles.label}>Stok Modul</label>
                   <input
                     type="number"
+                    disabled={Boolean(editingModul)}
                     value={formData.stok}
                     onChange={(e) => handleInputChange('stok', e.target.value)}
                     placeholder="Contoh: 100 "
                     style={{
                       ...styles.modalInput,
-                      borderColor: formErrors.stok ? '#ef4444' : '#23573c'
+                      borderColor: editingModul ? '#cbd5e1' : (formErrors.stok ? '#ef4444' : '#23573c'),
+                      ...(editingModul ? { backgroundColor: '#f1f5f9', color: '#64748b', cursor: 'not-allowed' } : {})
                     }}
                   />
-                  {formErrors.stok && (
+                  {editingModul ? (
+                    <span style={{ fontSize: '11.5px', color: '#64748b', marginTop: '4px' }}>
+                      Perubahan stok hanya dilakukan melalui menu Modul Masuk.
+                    </span>
+                  ) : formErrors.stok && (
                     <span style={styles.errorText}>{formErrors.stok}</span>
                   )}
                 </div>
@@ -983,11 +995,11 @@ export default function DataModul() {
 
               {/* Tombol Simpan dan Batal */}
               <div style={styles.modalFooterBar}>
-                <button type="button" onClick={handleCloseModal} className="btn-secondary-outline" style={styles.btnModalCancel}>
+                <button type="button" disabled={isSubmitting} onClick={handleCloseModal} className="btn-secondary-outline" style={styles.btnModalCancel}>
                   Batal
                 </button>
-                <button type="submit" className="btn-primary-green" style={styles.btnModalSave}>
-                  Simpan
+                <button type="submit" disabled={isSubmitting} className="btn-primary-green" style={styles.btnModalSave}>
+                  {isSubmitting ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
@@ -1012,11 +1024,11 @@ export default function DataModul() {
               Apakah Anda yakin ingin menghapus modul ini?
             </p>
             <div style={styles.deleteModalActions}>
-              <button onClick={handleCancelDelete} className="btn-secondary-outline" style={styles.btnDeleteCancel}>
+              <button disabled={isSubmitting} onClick={handleCancelDelete} className="btn-secondary-outline" style={styles.btnDeleteCancel}>
                 Batal
               </button>
-              <button onClick={handleConfirmDelete} className="btn-danger-red" style={styles.btnDeleteConfirm}>
-                Hapus
+              <button disabled={isSubmitting} onClick={handleConfirmDelete} className="btn-danger-red" style={styles.btnDeleteConfirm}>
+                {isSubmitting ? 'Menghapus...' : 'Hapus'}
               </button>
             </div>
           </div>
