@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import pool from './config/database.js';
 import authRoutes from './routes/authRoutes.js';
 import jenisModulRoutes from './routes/jenisModulRoutes.js';
+import modulRoutes from './routes/modulRoutes.js';
 
 dotenv.config({ path: new URL('./.env', import.meta.url) });
 
@@ -23,6 +24,7 @@ app.use('/api/auth', authRoutes);
 
 // Rute Master Data
 app.use('/api/jenis-modul', jenisModulRoutes);
+app.use('/api/modul', modulRoutes);
 
 // Rute tes backend
 app.get('/api/health', async (req, res) => {
