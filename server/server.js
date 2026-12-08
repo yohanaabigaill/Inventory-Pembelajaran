@@ -5,6 +5,7 @@ import pool from './config/database.js';
 import authRoutes from './routes/authRoutes.js';
 import jenisModulRoutes from './routes/jenisModulRoutes.js';
 import modulRoutes from './routes/modulRoutes.js';
+import modulMasukRoutes from './routes/modulMasukRoutes.js';
 
 dotenv.config({ path: new URL('./.env', import.meta.url) });
 
@@ -22,9 +23,10 @@ app.use('/uploads', express.static('uploads'));
 // Rute Autentikasi
 app.use('/api/auth', authRoutes);
 
-// Rute Master Data
+// Rute Master Data & Logistik
 app.use('/api/jenis-modul', jenisModulRoutes);
 app.use('/api/modul', modulRoutes);
+app.use('/api/modul-masuk', modulMasukRoutes);
 
 // Rute tes backend
 app.get('/api/health', async (req, res) => {

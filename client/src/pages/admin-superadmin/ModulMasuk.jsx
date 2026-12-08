@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { tambahStokFisikModul } from '../../utils/stockManager';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
@@ -9,69 +9,6 @@ import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
 import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
-
-// Opsi Kategori / Jenis Modul
-const KATEGORI_OPTIONS = [
-  'Semua Jenis',
-  'Al Haqq',
-  'Al Hisan',
-  'Tahsin Usmani',
-  'RSQ Kids',
-  'Umum',
-  'Al Quran Wakaf',
-  'Al Quran'
-];
-
-// Daftar 47 Modul dengan Kategori
-const MASTER_MODULS = [
-  { id: 1, kategori: 'Al Haqq', nama: 'Asasi' },
-  { id: 2, kategori: 'Al Haqq', nama: 'Asasi 2' },
-  { id: 3, kategori: 'Al Haqq', nama: 'Tahmidi' },
-  { id: 4, kategori: 'Al Haqq', nama: 'Tawasuthi' },
-  { id: 5, kategori: 'Al Haqq', nama: 'Idadi' },
-  { id: 6, kategori: 'Al Haqq', nama: 'Tahsini' },
-  { id: 7, kategori: 'Al Haqq', nama: 'Tajwidi' },
-  { id: 8, kategori: 'Al Haqq', nama: 'Makhorijul Huruf' },
-  { id: 9, kategori: 'Al Haqq', nama: 'Tilawah Asasi' },
-  { id: 10, kategori: 'Al Haqq', nama: 'Buku Prestasi Dewasa' },
-  { id: 11, kategori: 'Al Haqq', nama: 'Buku Prestasi Anak' },
-  { id: 12, kategori: 'Al Haqq', nama: 'Anak 1' },
-  { id: 13, kategori: 'Al Haqq', nama: 'Anak 2' },
-  { id: 14, kategori: 'Al Haqq', nama: 'Anak 3' },
-  { id: 15, kategori: 'Al Haqq', nama: 'Syarh Tuhfatul Athfal A4' },
-  { id: 16, kategori: 'Al Haqq', nama: 'Syarh Tuhfatul Athfal A5' },
-  { id: 17, kategori: 'Al Hisan', nama: 'Panduan Guru' },
-  { id: 18, kategori: 'Al Hisan', nama: 'Al Hisan 1' },
-  { id: 19, kategori: 'Al Hisan', nama: 'Al Hisan 2' },
-  { id: 20, kategori: 'Al Hisan', nama: 'Al Hisan 3' },
-  { id: 21, kategori: 'Al Hisan', nama: 'Al Hisan 4' },
-  { id: 22, kategori: 'Al Hisan', nama: 'Kamus Juz 1' },
-  { id: 23, kategori: 'Al Hisan', nama: 'Kamus 30 juz' },
-  { id: 24, kategori: 'Umum', nama: 'Khat' },
-  { id: 25, kategori: 'Tahsin Usmani', nama: 'Utsmani 1' },
-  { id: 26, kategori: 'Tahsin Usmani', nama: 'Utsmani 2' },
-  { id: 27, kategori: 'Tahsin Usmani', nama: 'Ustmani 3' },
-  { id: 28, kategori: 'RSQ Kids', nama: 'Buku Doa' },
-  { id: 29, kategori: 'RSQ Kids', nama: 'Buku Hadist' },
-  { id: 30, kategori: 'RSQ Kids', nama: 'Buku Prestasi' },
-  { id: 31, kategori: 'Umum', nama: 'Matan Jazariyah' },
-  { id: 32, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A5 Terjemah' },
-  { id: 33, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A5 tanpa Terjemah' },
-  { id: 34, kategori: 'Al Quran Wakaf', nama: 'Mushaf Al Kamil A5 Terjemah' },
-  { id: 35, kategori: 'Al Quran Wakaf', nama: 'Mushaf Al Kamil A5 tanpa Terjemah' },
-  { id: 36, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A4 Terjemah' },
-  { id: 37, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A4 tanpa Terjemah' },
-  { id: 38, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A6 Terjemah' },
-  { id: 39, kategori: 'Al Quran Wakaf', nama: 'Mushaf Ash Shahib A6 tanpa Terjemah' },
-  { id: 40, kategori: 'Al Quran', nama: 'Mushaf Ash Shahib A5 Terjemah' },
-  { id: 41, kategori: 'Al Quran', nama: 'Mushaf Ash Shahib A5 tanpa Terjemah' },
-  { id: 42, kategori: 'Al Quran', nama: 'Mushaf Al Kamil A5 Terjemah' },
-  { id: 43, kategori: 'Al Quran', nama: 'Mushaf Al Kamil A5 tanpa Terjemah' },
-  { id: 44, kategori: 'Al Quran', nama: 'Mushaf Ash Shahib A4 Terjemah' },
-  { id: 45, kategori: 'Al Quran', nama: 'Mushaf Ash Shahib A4 tanpa Terjemah' },
-  { id: 46, kategori: 'Al Quran', nama: 'Mushaf Al Mujib A6 Terjemah' },
-  { id: 47, kategori: 'Al Quran', nama: 'Mushaf Al Kamil A6 tanpa Terjemah' }
-];
 
 // Custom Dropdown
 function CustomDropdown({
@@ -126,7 +63,16 @@ function CustomDropdown({
     return label.toLowerCase().includes(searchQuery.toLowerCase());
   });
 
-  const displayLabel = typeof value === 'object' ? value?.label : value;
+  const matchedOpt = options.find((opt) =>
+    typeof opt === 'object' ? opt.value === value : opt === value
+  );
+  const displayLabel = matchedOpt
+    ? typeof matchedOpt === 'object'
+      ? matchedOpt.label
+      : matchedOpt
+    : typeof value === 'object'
+      ? value?.label
+      : value;
 
   return (
     <div
@@ -284,15 +230,30 @@ function CustomDropdown({
   );
 }
 
+const getTodayLocalIsoDate = () => {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 export default function ModulMasuk() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
+  // Master data dari backend
+  const [modulList, setModulList] = useState([]);
+  const [jenisList, setJenisList] = useState([]);
+  const [isLoadingMaster, setIsLoadingMaster] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   // Form State
   const [tanggalMasuk, setTanggalMasuk] = useState('');
+  const maxTanggalMasuk = getTodayLocalIsoDate();
 
   // Items
   const [modulItems, setModulItems] = useState([
-    { id: 1, jenisModul: 'Semua Jenis', judulModul: '', jumlahDiterima: '' }
+    { id: 1, jenisModul: 'Semua Jenis', modulId: '', jumlahDiterima: '' }
   ]);
 
   // Errors
@@ -321,18 +282,66 @@ export default function ModulMasuk() {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const fetchMasterData = async () => {
+      setIsLoadingMaster(true);
+      try {
+        const [modulRes, jenisRes] = await Promise.all([
+          apiRequest('/api/modul'),
+          apiRequest('/api/jenis-modul'),
+        ]);
+        if (!active) return;
+        setModulList(Array.isArray(modulRes?.data) ? modulRes.data : []);
+        setJenisList(Array.isArray(jenisRes?.data) ? jenisRes.data : []);
+      } catch (err) {
+        if (!active) return;
+        showToast(err.message || 'Gagal memuat daftar modul.', 'error');
+      } finally {
+        if (active) setIsLoadingMaster(false);
+      }
+    };
+
+    fetchMasterData();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const kategoriOptions = useMemo(() => {
+    const names = jenisList.map((j) => j.nama || j.nama_jenis).filter(Boolean);
+    return ['Semua Jenis', ...Array.from(new Set(names))];
+  }, [jenisList]);
+
+  const getRowModulOptions = (item) => {
+    const otherSelectedIds = modulItems
+      .filter((it) => it.id !== item.id && it.modulId !== '' && it.modulId !== null && it.modulId !== undefined)
+      .map((it) => it.modulId);
+
+    const availableModuls = (!item.jenisModul || item.jenisModul === 'Semua Jenis')
+      ? modulList
+      : modulList.filter((m) => (m.kategori || m.nama_jenis) === item.jenisModul);
+
+    const modulOptions = availableModuls.map((m) => ({
+      value: m.id,
+      label: m.nama || m.judul_modul,
+    }));
+
+    return { otherSelectedIds, modulOptions };
+  };
+
   // Tambah Baris
   const handleTambahBaris = () => {
     setModulItems((prev) => [
       ...prev,
-      { id: Date.now(), jenisModul: 'Semua Jenis', judulModul: '', jumlahDiterima: '' }
+      { id: Date.now(), jenisModul: 'Semua Jenis', modulId: '', jumlahDiterima: '' }
     ]);
   };
 
   // Hapus Baris
   const handleHapusBaris = (id) => {
     if (modulItems.length === 1) {
-      setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', judulModul: '', jumlahDiterima: '' }]);
+      setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', modulId: '', jumlahDiterima: '' }]);
       setItemErrors({});
     } else {
       setModulItems((prev) => prev.filter((item) => item.id !== id));
@@ -351,30 +360,27 @@ export default function ModulMasuk() {
         if (item.id !== id) return item;
 
         if (field === 'jenisModul') {
-          // Jika jenis modul diubah dan judulModul saat ini tidak ada di kategori baru (dan bukan 'Semua Jenis'), reset judul
-          let nextJudul = item.judulModul;
-          if (val !== 'Semua Jenis' && nextJudul) {
-            const isValid = MASTER_MODULS.some(
-              (m) => m.nama === nextJudul && m.kategori === val
+          let nextModulId = item.modulId;
+          if (val !== 'Semua Jenis' && nextModulId !== '' && nextModulId !== null && nextModulId !== undefined) {
+            const isValid = modulList.some(
+              (m) => m.id === nextModulId && (m.kategori || m.nama_jenis) === val
             );
             if (!isValid) {
-              nextJudul = '';
+              nextModulId = '';
             }
           }
-          return { ...item, jenisModul: val, judulModul: nextJudul };
+          return { ...item, jenisModul: val, modulId: nextModulId };
         }
 
-        if (field === 'judulModul') {
-          // Jika user memilih judul modul saat jenisModul adalah 'Semua Jenis',
-          // sinkronkan jenisModul otomatis ke kategori aslinya jika ada
+        if (field === 'modulId') {
           let nextJenis = item.jenisModul || 'Semua Jenis';
           if (nextJenis === 'Semua Jenis' && val) {
-            const foundModul = MASTER_MODULS.find((m) => m.nama === val);
+            const foundModul = modulList.find((m) => m.id === val);
             if (foundModul) {
-              nextJenis = foundModul.kategori;
+              nextJenis = foundModul.kategori || foundModul.nama_jenis || 'Semua Jenis';
             }
           }
-          return { ...item, judulModul: val, jenisModul: nextJenis };
+          return { ...item, modulId: val, jenisModul: nextJenis };
         }
 
         return { ...item, [field]: val };
@@ -382,9 +388,9 @@ export default function ModulMasuk() {
     );
 
     // Cek Duplikat
-    if (field === 'judulModul') {
+    if (field === 'modulId') {
       const isDuplicate = modulItems.some(
-        (it) => it.id !== id && it.judulModul === val && val !== ''
+        (it) => it.id !== id && it.modulId === val && val !== ''
       );
       if (isDuplicate) {
         setItemErrors((prev) => ({
@@ -394,6 +400,13 @@ export default function ModulMasuk() {
         showToast('Judul modul sudah dipilih di baris lain.', 'error');
         return;
       }
+      if (itemErrors[id]?.judulModul) {
+        setItemErrors((prev) => ({
+          ...prev,
+          [id]: { ...prev[id], judulModul: null }
+        }));
+      }
+      return;
     }
 
     if (itemErrors[id]?.[field]) {
@@ -407,38 +420,45 @@ export default function ModulMasuk() {
   // Batal
   const handleBatal = () => {
     setTanggalMasuk('');
-    setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', judulModul: '', jumlahDiterima: '' }]);
+    setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', modulId: '', jumlahDiterima: '' }]);
     setErrors({});
     setItemErrors({});
   };
 
   // Simpan
-  const handleSimpan = (e) => {
+  const handleSimpan = async (e) => {
     if (e) e.preventDefault();
+    if (isSubmitting) return;
 
     const err = {};
-    if (!tanggalMasuk) err.tanggalMasuk = 'Tanggal masuk wajib diisi';
+    if (!tanggalMasuk) {
+      err.tanggalMasuk = 'Tanggal masuk wajib diisi';
+    } else if (tanggalMasuk > maxTanggalMasuk) {
+      err.tanggalMasuk = 'Tanggal masuk maksimal hari ini.';
+    }
 
     const rowErrs = {};
     let hasRowErr = false;
-    const seenTitles = new Set();
+    const seenIds = new Set();
 
     modulItems.forEach((item) => {
       const r = {};
-      if (!item.judulModul) {
+      if (!item.modulId) {
         r.judulModul = 'Judul modul wajib dipilih';
         hasRowErr = true;
-      } else if (seenTitles.has(item.judulModul)) {
+      } else if (seenIds.has(item.modulId)) {
         r.judulModul = 'Judul modul sudah dipilih di baris lain';
         hasRowErr = true;
       } else {
-        seenTitles.add(item.judulModul);
+        seenIds.add(item.modulId);
       }
 
-      if (!item.jumlahDiterima || String(item.jumlahDiterima).trim() === '') {
+      const rawJumlah = String(item.jumlahDiterima ?? '').trim();
+      const parsedJumlah = Number(rawJumlah);
+      if (!rawJumlah) {
         r.jumlahDiterima = 'Jumlah diterima wajib diisi';
         hasRowErr = true;
-      } else if (Number(item.jumlahDiterima) <= 0) {
+      } else if (!Number.isInteger(parsedJumlah) || parsedJumlah <= 0) {
         r.jumlahDiterima = 'Jumlah minimal 1';
         hasRowErr = true;
       }
@@ -454,23 +474,44 @@ export default function ModulMasuk() {
       return;
     }
 
-    // Update stok fisik modul di gudang
-    modulItems.forEach((item) => {
-      if (item.judulModul && Number(item.jumlahDiterima) > 0) {
-        tambahStokFisikModul(item.judulModul, Number(item.jumlahDiterima));
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest('/api/modul-masuk', {
+        method: 'POST',
+        body: JSON.stringify({
+          tanggal_masuk: tanggalMasuk,
+          items: modulItems.map((item) => ({
+            modul_id: item.modulId,
+            jumlah_masuk: Number(item.jumlahDiterima),
+          })),
+        }),
+      });
+
+      setTanggalMasuk('');
+      setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', modulId: '', jumlahDiterima: '' }]);
+      setErrors({});
+      setItemErrors({});
+
+      showToast(
+        res?.message || 'Berhasil menyimpan. Stok fisik telah diperbarui.',
+        'success'
+      );
+    } catch (error) {
+      if (error.field === 'tanggal_masuk') {
+        setErrors({ tanggalMasuk: error.message });
+      } else if (error.data?.index !== undefined && error.data?.itemField) {
+        const targetRow = modulItems[error.data.index];
+        if (targetRow) {
+          setItemErrors((prev) => ({
+            ...prev,
+            [targetRow.id]: { ...prev[targetRow.id], [error.data.itemField]: error.message },
+          }));
+        }
       }
-    });
-
-    // Reset
-    setTanggalMasuk('');
-    setModulItems([{ id: Date.now(), jenisModul: 'Semua Jenis', judulModul: '', jumlahDiterima: '' }]);
-    setErrors({});
-    setItemErrors({});
-
-    showToast(
-      'Berhasil menyimpan. Stok fisik telah diperbarui.',
-      'success'
-    );
+      showToast(error.message || 'Gagal menyimpan data modul masuk.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -519,6 +560,7 @@ export default function ModulMasuk() {
                 <label style={styles.label}>Tanggal Masuk</label>
                 <input
                   type="date"
+                  max={maxTanggalMasuk}
                   className="input-focus-green"
                   value={tanggalMasuk}
                   onChange={(e) => {
@@ -562,17 +604,7 @@ export default function ModulMasuk() {
                   <tbody>
                     {modulItems.map((item, index) => {
                       const rowErr = itemErrors[item.id] || {};
-                      const otherSelectedTitles = modulItems
-                        .filter((it) => it.id !== item.id && it.judulModul)
-                        .map((it) => it.judulModul);
-
-                      // Filter modul
-                      const availableModuls = (!item.jenisModul || item.jenisModul === 'Semua Jenis')
-                        ? MASTER_MODULS
-                        : MASTER_MODULS.filter((m) => m.kategori === item.jenisModul);
-
-                      // Opsi judul unik
-                      const modulTitleOptions = Array.from(new Set(availableModuls.map((m) => m.nama)));
+                      const { otherSelectedIds, modulOptions } = getRowModulOptions(item);
 
                       return (
                         <tr key={item.id} style={styles.tr}>
@@ -587,7 +619,7 @@ export default function ModulMasuk() {
                               value={item.jenisModul || 'Semua Jenis'}
                               onChange={(val) => handleItemChange(item.id, 'jenisModul', val)}
                               placeholder="Pilih Jenis"
-                              options={KATEGORI_OPTIONS}
+                              options={kategoriOptions}
                               withSearch={false}
                               selectStyle={{
                                 height: '42px',
@@ -604,12 +636,12 @@ export default function ModulMasuk() {
                           {/* Judul */}
                           <td style={styles.td}>
                             <CustomDropdown
-                              value={item.judulModul}
-                              onChange={(val) => handleItemChange(item.id, 'judulModul', val)}
-                              placeholder="Pilih Judul Modul"
+                              value={item.modulId}
+                              onChange={(val) => handleItemChange(item.id, 'modulId', val)}
+                              placeholder={isLoadingMaster ? 'Memuat modul...' : 'Pilih Judul Modul'}
                               searchPlaceholder="Cari judul modul..."
-                              options={modulTitleOptions}
-                              disabledOptions={otherSelectedTitles}
+                              options={modulOptions}
+                              disabledOptions={otherSelectedIds}
                               withSearch={true}
                               selectStyle={{
                                 height: '42px',
@@ -618,7 +650,7 @@ export default function ModulMasuk() {
                                 backgroundColor: '#ffffff',
                                 border: `1px solid ${rowErr.judulModul ? '#dc2626' : '#dce4de'}`,
                                 fontSize: '13.5px',
-                                color: item.judulModul ? '#1e293b' : '#94a3b8'
+                                color: item.modulId ? '#1e293b' : '#94a3b8'
                               }}
                             />
                             {rowErr.judulModul && (
@@ -667,17 +699,7 @@ export default function ModulMasuk() {
               <div className="modul-masuk-mobile-cards">
                 {modulItems.map((item, index) => {
                   const rowErr = itemErrors[item.id] || {};
-                  const otherSelectedTitles = modulItems
-                    .filter((it) => it.id !== item.id && it.judulModul)
-                    .map((it) => it.judulModul);
-
-                  // Filter modul
-                  const availableModuls = (!item.jenisModul || item.jenisModul === 'Semua Jenis')
-                    ? MASTER_MODULS
-                    : MASTER_MODULS.filter((m) => m.kategori === item.jenisModul);
-
-                  // Opsi judul unik
-                  const modulTitleOptions = Array.from(new Set(availableModuls.map((m) => m.nama)));
+                  const { otherSelectedIds, modulOptions } = getRowModulOptions(item);
 
                   return (
                     <div
@@ -717,7 +739,7 @@ export default function ModulMasuk() {
                           value={item.jenisModul || 'Semua Jenis'}
                           onChange={(val) => handleItemChange(item.id, 'jenisModul', val)}
                           placeholder="Pilih Jenis"
-                          options={KATEGORI_OPTIONS}
+                          options={kategoriOptions}
                           withSearch={false}
                           selectStyle={{
                             height: '42px',
@@ -737,12 +759,12 @@ export default function ModulMasuk() {
                           Pilih Judul Modul
                         </label>
                         <CustomDropdown
-                          value={item.judulModul}
-                          onChange={(val) => handleItemChange(item.id, 'judulModul', val)}
-                          placeholder="Pilih Judul Modul"
+                          value={item.modulId}
+                          onChange={(val) => handleItemChange(item.id, 'modulId', val)}
+                          placeholder={isLoadingMaster ? 'Memuat modul...' : 'Pilih Judul Modul'}
                           searchPlaceholder="Cari judul modul..."
-                          options={modulTitleOptions}
-                          disabledOptions={otherSelectedTitles}
+                          options={modulOptions}
+                          disabledOptions={otherSelectedIds}
                           withSearch={true}
                           selectStyle={{
                             height: '42px',
@@ -751,7 +773,7 @@ export default function ModulMasuk() {
                             backgroundColor: '#ffffff',
                             border: `1px solid ${rowErr.judulModul ? '#dc2626' : '#dce4de'}`,
                             fontSize: '13.5px',
-                            color: item.judulModul ? '#1e293b' : '#94a3b8'
+                            color: item.modulId ? '#1e293b' : '#94a3b8'
                           }}
                         />
                         {rowErr.judulModul && (
@@ -803,18 +825,20 @@ export default function ModulMasuk() {
                 <button
                   type="button"
                   onClick={handleBatal}
-                  style={styles.btnBatal}
+                  disabled={isSubmitting}
+                  style={{ ...styles.btnBatal, opacity: isSubmitting ? 0.6 : 1 }}
                   className="btn-batal-responsive"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  style={styles.btnSimpan}
+                  disabled={isSubmitting}
+                  style={{ ...styles.btnSimpan, opacity: isSubmitting ? 0.7 : 1, cursor: isSubmitting ? 'not-allowed' : 'pointer' }}
                   className="btn-simpan-responsive"
                 >
                   <SaveOutlinedIcon sx={{ fontSize: 18 }} />
-                  <span>Simpan</span>
+                  <span>{isSubmitting ? 'Menyimpan...' : 'Simpan'}</span>
                 </button>
               </div>
             </form>
