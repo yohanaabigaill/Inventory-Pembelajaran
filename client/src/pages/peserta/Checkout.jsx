@@ -225,7 +225,7 @@ export default function Checkout() {
     const errors = {};
 
     if (!recipientData.nama.trim()) {
-      errors.nama = 'Nama pembeli wajib diisi';
+      errors.nama = 'Nama santri wajib diisi';
     }
 
     if (!recipientData.noHp.trim()) {
@@ -365,7 +365,7 @@ export default function Checkout() {
   return (
     <div style={styles.layoutContainer}>
       <Sidebar
-        role="peserta"
+        role="santri"
         activeMenu=""
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
@@ -439,21 +439,21 @@ export default function Checkout() {
           ) : (
             /* Checkout 1 Kolom */
             <div className="checkout-single-column" style={styles.singleColumnContainer}>
-              {/* 1. Informasi Pembeli */}
+              {/* 1. Informasi Santri */}
               <div style={styles.sectionCard}>
                   <div style={styles.sectionCardHeader}>
                     <div style={styles.sectionIconBadge}>
                       <PersonOutlineOutlinedIcon sx={{ fontSize: 18, color: '#23573c' }} />
                     </div>
                     <div>
-                      <h2 style={styles.sectionHeading}>Informasi Pembeli</h2>
+                      <h2 style={styles.sectionHeading}>Informasi Santri</h2>
                     </div>
                   </div>
 
                   <div className="checkout-form-row-grid" style={styles.formRowGrid}>
                     <div>
                       <label style={styles.inputLabel}>
-                        Nama Pembeli <span style={{ color: '#dc2626' }}>*</span>
+                        Nama Santri <span style={{ color: '#dc2626' }}>*</span>
                       </label>
                       <input
                         ref={namaInputRef}

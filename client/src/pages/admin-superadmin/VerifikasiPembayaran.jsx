@@ -1538,7 +1538,7 @@ export default function VerifikasiPembayaran() {
                   <SearchOutlinedIcon sx={{ color: '#23573c', fontSize: 20 }} />
                   <input
                     type="text"
-                    placeholder="Cari nama pembeli..."
+                    placeholder="Cari nama santri..."
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -1641,7 +1641,7 @@ export default function VerifikasiPembayaran() {
                       <tr style={styles.thRow}>
                         <th style={{ ...styles.th, width: '5%', textAlign: 'center' }}>NO</th>
                         <th style={{ ...styles.th, width: '15%' }}>TANGGAL</th>
-                        <th style={{ ...styles.th, width: '26%' }}>PEMBELI</th>
+                        <th style={{ ...styles.th, width: '26%' }}>SANTRI</th>
                         <th style={{ ...styles.th, width: '23%' }}>STATUS</th>
                         <th style={{ ...styles.th, width: '18%' }}>TOTAL</th>
                         <th style={{ ...styles.th, width: '13%', textAlign: 'center' }}>AKSI</th>
@@ -2030,7 +2030,7 @@ export default function VerifikasiPembayaran() {
                     </td>
                   </tr>
                   <tr>
-                    <td style={styles.metaLabelCol}>Nama Pembeli</td>
+                    <td style={styles.metaLabelCol}>Nama Santri</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
                       {selectedKwitansi.namaPembeli}
@@ -2174,7 +2174,7 @@ export default function VerifikasiPembayaran() {
                   <table style={styles.invoicePartyTable}>
                     <tbody>
                       <tr>
-                        <td style={styles.invoicePartyLabel}>Nama Pembeli</td>
+                        <td style={styles.invoicePartyLabel}>Nama Santri</td>
                         <td style={styles.invoicePartyColon}>:</td>
                         <td style={styles.invoicePartyValue}>
                           {selectedInvoice.namaPembeli || 'Fulan bin Fulan'}
@@ -2385,12 +2385,12 @@ export default function VerifikasiPembayaran() {
                 </div>
               </div>
 
-              {/* Data Pembeli & Pengiriman */}
+              {/* Data Santri & Pengiriman */}
               <div style={styles.detailSection}>
-                <div style={styles.detailSectionTitle}>Data Pembeli & Pengiriman</div>
+                <div style={styles.detailSectionTitle}>Data Santri & Pengiriman</div>
                 <div style={styles.detailRecipientGrid} className="modal-form-grid2">
                   <div>
-                    <span style={styles.detailFieldLabel}>NAMA PEMBELI</span>
+                    <span style={styles.detailFieldLabel}>NAMA SANTRI</span>
                     <div style={styles.detailFieldValue}>{selectedDetail.namaPembeli}</div>
                   </div>
                   <div>

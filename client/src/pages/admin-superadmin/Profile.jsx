@@ -26,17 +26,17 @@ export default function Profile() {
 
   // Validasi role untuk menentukan tampilan profil
   const isSuperAdmin = savedRole === 'super_admin' || savedRole === 'SUPER ADMIN' || savedRole === 'superadmin';
-  const isPeserta = savedRole === 'peserta' || savedRole === 'PESERTA' || savedRole === 'santri';
+  const isSantri = savedRole === 'santri' || savedRole === 'SANTRI';
 
   // Role, Inisial Icon, Email & Nama
   const storedEmail = localStorage.getItem('user_email');
   const storedName = localStorage.getItem('user_name');
   const storedPhone = localStorage.getItem('user_phone');
-  const roleDisplay = isSuperAdmin ? 'Super Admin' : isPeserta ? 'Peserta' : 'Admin';
-  const avatarText = isSuperAdmin ? 'SA' : isPeserta ? 'RI' : 'AD';
-  const defaultEmail = storedEmail || (isSuperAdmin ? 'superadmin@gmail.com' : isPeserta ? 'ririn@gmail.com' : 'admin@gmail.com');
-  const defaultName = storedName || (isPeserta ? 'Ririn' : '');
-  const defaultPhone = storedPhone || (isPeserta ? '081234567890' : '');
+  const roleDisplay = isSuperAdmin ? 'Super Admin' : isSantri ? 'Santri' : 'Admin';
+  const avatarText = isSuperAdmin ? 'SA' : isSantri ? 'RI' : 'AD';
+  const defaultEmail = storedEmail || (isSuperAdmin ? 'superadmin@gmail.com' : isSantri ? 'ririn@gmail.com' : 'admin@gmail.com');
+  const defaultName = storedName || (isSantri ? 'Ririn' : '');
+  const defaultPhone = storedPhone || (isSantri ? '081234567890' : '');
 
   // Data profil
   const [profileName, setProfileName] = useState(defaultName);
@@ -182,7 +182,7 @@ export default function Profile() {
     const newErrors = {};
 
     // Validasi Nama Lengkap & No. WA
-    if (isPeserta) {
+    if (isSantri) {
       if (!editName.trim()) {
         newErrors.nama = 'Nama lengkap wajib diisi';
       }
@@ -210,8 +210,8 @@ export default function Profile() {
 
     // Cek apakah ada perubahan
     const isPhotoChanged = editPhoto !== profilePhoto;
-    const isNameChanged = isPeserta && editName.trim() !== profileName;
-    const isPhoneChanged = isPeserta && editPhone.trim() !== profilePhone;
+    const isNameChanged = isSantri && editName.trim() !== profileName;
+    const isPhoneChanged = isSantri && editPhone.trim() !== profilePhone;
     const isPassChanged = changePassword;
 
     if (!isPhotoChanged && !isNameChanged && !isPhoneChanged && !isPassChanged) {
@@ -226,7 +226,7 @@ export default function Profile() {
     }
 
     // Simpan Data Profil
-    if (isPeserta) {
+    if (isSantri) {
       setProfileName(editName.trim());
       setProfilePhone(editPhone.trim());
     }
@@ -243,7 +243,7 @@ export default function Profile() {
     <div style={styles.layoutContainer}>
       {/* Sidebar */}
       <Sidebar
-        role={isSuperAdmin ? 'super_admin' : isPeserta ? 'peserta' : 'admin'}
+        role={isSuperAdmin ? 'super_admin' : isSantri ? 'santri' : 'admin'}
         activeMenu="Profil Saya"
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
@@ -351,8 +351,8 @@ export default function Profile() {
                   </div>
                 </div>
 
-                {/* Nama & No. WA jika role sebagai Peserta */}
-                {isPeserta && (
+                {/* Nama & No. WA jika role sebagai Santri */}
+                {isSantri && (
                   <>
                     <div className="profile-data-row" style={styles.dataRow}>
                       <span className="profile-data-label" style={styles.dataLabel}>Nama</span>
@@ -516,8 +516,8 @@ export default function Profile() {
                     </div>
                   </div>
 
-                  {/* Input Nama & No. WA jika role sebagai Peserta */}
-                  {isPeserta && (
+                  {/* Input Nama & No. WA jika role sebagai Santri */}
+                  {isSantri && (
                     <>
                       {/* Input Nama Lengkap */}
                       <div style={styles.formGroup}>

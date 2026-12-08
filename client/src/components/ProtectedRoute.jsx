@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { apiRequest, clearAuthSession, isTokenValid, parseJwtPayload } from '../utils/api';
 
 const getHomePathByRole = (role) =>
-  role === 'peserta' ? '/katalog-modul' : '/dashboard';
+  role === 'santri' ? '/katalog-modul' : '/dashboard';
 
 export function ProtectedRoute({ allowedRoles = [], children }) {
   const location = useLocation();

@@ -78,7 +78,7 @@ export default function Login() {
 
       setToast(data.message || "Berhasil masuk!");
       const targetRoute =
-        data.target || (data.user.role === "peserta" ? "/katalog-modul" : "/dashboard");
+        data.target || (data.user.role === "santri" ? "/katalog-modul" : "/dashboard");
       setTimeout(() => {
         navigate(targetRoute);
       }, 1000);
@@ -170,7 +170,7 @@ export default function Login() {
                 display: { xs: "none", sm: "block" },
               }}
             >
-              Sistem terpadu untuk pencatatan stok modul, pengelolaan data modul masuk, serta kemudahan transaksi pemesanan modul bagi seluruh santri dan peserta.
+              Sistem terpadu untuk pencatatan stok modul, pengelolaan data modul masuk, serta kemudahan transaksi pemesanan modul bagi seluruh santri.
             </Typography>
           </Box>
         </Box>

@@ -14,7 +14,7 @@ import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 
 export default function Sidebar({
-  role = 'admin', // admin / super_admin / peserta
+  role = 'admin', // admin / super_admin / santri
   activeMenu = 'Data Modul',
   isOpen = false,
   onClose = () => {},
@@ -24,7 +24,7 @@ export default function Sidebar({
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const currentRole = localStorage.getItem('user_role') || role;
   const isSuperAdmin = currentRole === 'super_admin' || currentRole === 'SUPER ADMIN' || currentRole === 'superadmin';
-  const isPeserta = currentRole === 'peserta' || currentRole === 'PESERTA' || currentRole === 'santri' || role === 'peserta';
+  const isSantri = currentRole === 'santri' || currentRole === 'SANTRI' || role === 'santri';
 
   const handleMenuClick = (item) => {
     if (onSelectMenu) {
@@ -96,7 +96,7 @@ export default function Sidebar({
     }
   ];
 
-  const pesertaMenuSections = [
+  const santriMenuSections = [
     {
       title: '',
       items: [
@@ -114,7 +114,7 @@ export default function Sidebar({
     }
   ];
 
-  const menuSections = isPeserta ? pesertaMenuSections : adminMenuSections;
+  const menuSections = isSantri ? santriMenuSections : adminMenuSections;
 
   return (
     <>

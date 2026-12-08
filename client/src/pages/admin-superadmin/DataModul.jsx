@@ -933,11 +933,7 @@ export default function DataModul() {
                       ...(editingModul ? { backgroundColor: '#f1f5f9', color: '#64748b', cursor: 'not-allowed' } : {})
                     }}
                   />
-                  {editingModul ? (
-                    <span style={{ fontSize: '11.5px', color: '#64748b', marginTop: '4px' }}>
-                      Perubahan stok hanya dilakukan melalui menu Modul Masuk.
-                    </span>
-                  ) : formErrors.stok && (
+                  {!editingModul && formErrors.stok && (
                     <span style={styles.errorText}>{formErrors.stok}</span>
                   )}
                 </div>

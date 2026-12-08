@@ -155,7 +155,7 @@ export default function Keranjang() {
   return (
     <div style={styles.layoutContainer}>
       <Sidebar
-        role="peserta"
+        role="santri"
         activeMenu=""
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}

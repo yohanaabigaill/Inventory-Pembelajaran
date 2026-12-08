@@ -551,7 +551,7 @@ export default function PesananSaya() {
   return (
     <div style={styles.layoutContainer}>
       <Sidebar
-        role="peserta"
+        role="santri"
         activeMenu="Pesanan"
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}

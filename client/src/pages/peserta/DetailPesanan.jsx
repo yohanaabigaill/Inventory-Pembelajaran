@@ -639,7 +639,7 @@ export default function DetailPesanan() {
     return (
       <div style={styles.layoutContainer}>
         <Sidebar
-          role="peserta"
+          role="santri"
           activeMenu="Pesanan"
           isOpen={isMobileSidebarOpen}
           onClose={() => setIsMobileSidebarOpen(false)}
@@ -736,7 +736,7 @@ export default function DetailPesanan() {
   return (
     <div style={styles.layoutContainer}>
       <Sidebar
-        role="peserta"
+        role="santri"
         activeMenu="Pesanan"
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
@@ -909,18 +909,18 @@ export default function DetailPesanan() {
               </div>
             )}
 
-            {/* SECTION 1: Informasi Pembeli & Pengiriman */}
+            {/* SECTION 1: Informasi Santri & Pengiriman */}
             <div style={styles.sectionCard}>
               <div style={styles.sectionCardHeader}>
                 <div style={styles.sectionIconBadge}>
                   <PersonOutlineOutlinedIcon sx={{ fontSize: 18, color: '#23573c' }} />
                 </div>
-                <h2 style={styles.sectionHeading}>Informasi Pembeli & Pengiriman</h2>
+                <h2 style={styles.sectionHeading}>Informasi Santri & Pengiriman</h2>
               </div>
 
               <div className="detail-info-grid" style={styles.infoGrid}>
                 <div style={styles.infoItem}>
-                  <span style={styles.infoLabel}>NAMA LENGKAP PEMBELI</span>
+                  <span style={styles.infoLabel}>NAMA LENGKAP SANTRI</span>
                   <p style={styles.infoValue}>{order.namaPenerima || 'Fulan bin Fulan'}</p>
                 </div>
                 <div style={styles.infoItem}>
@@ -979,7 +979,7 @@ export default function DetailPesanan() {
                     <div style={styles.buktiSampaiSelesaiInfo}>
                       <div style={styles.buktiSampaiBadgeSuccess}>
                         <CheckCircleOutlinedIcon sx={{ fontSize: 15 }} />
-                        <span>Modul Diterima Peserta</span>
+                        <span>Modul Diterima Santri</span>
                       </div>
                       {order.buktiSampai.tanggal && (
                         <p style={styles.buktiSampaiTanggal}>
@@ -997,8 +997,8 @@ export default function DetailPesanan() {
                       </p>
                       <p style={{ margin: '2px 0 0', color: '#15803d', fontSize: '12px', lineHeight: '1.5' }}>
                         {order.buktiSampai?.tanggal
-                          ? `Dikonfirmasi diterima oleh peserta pada ${order.buktiSampai.tanggal} (tanpa lampiran foto).`
-                          : 'Modul telah berhasil diserahkan dan diterima oleh peserta.'}
+                          ? `Dikonfirmasi diterima oleh santri pada ${order.buktiSampai.tanggal} (tanpa lampiran foto).`
+                          : 'Modul telah berhasil diserahkan dan diterima oleh santri.'}
                       </p>
                     </div>
                   </div>
@@ -1644,7 +1644,7 @@ export default function DetailPesanan() {
                   <table style={styles.invoicePartyTable}>
                     <tbody>
                       <tr>
-                        <td style={styles.invoicePartyLabel}>Nama Pembeli</td>
+                        <td style={styles.invoicePartyLabel}>Nama Santri</td>
                         <td style={styles.invoicePartyColon}>:</td>
                         <td style={styles.invoicePartyValue}>
                           {order.namaPenerima || order.namaPembeli || 'Fulan bin Fulan'}
@@ -1840,7 +1840,7 @@ export default function DetailPesanan() {
                     </td>
                   </tr>
                   <tr>
-                    <td style={styles.metaLabelCol}>Nama Pembeli</td>
+                    <td style={styles.metaLabelCol}>Nama Santri</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
                       {order.namaPenerima || order.namaPembeli || 'Fulan bin Fulan'}
