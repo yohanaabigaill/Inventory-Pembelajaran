@@ -1,21 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { getStoredModuls, getStokTersedia } from '../../utils/stockManager';
-
-// Cover Modul
-import coverAsasi from '../../assets/asasi.jpg';
-import coverTahmidi from '../../assets/tahmidi.jpg';
-import coverAlHisan1 from '../../assets/alhisan1.jpg';
-import coverBukuDoa from '../../assets/bukudoa.jpg';
-import coverMushafAshShahibA5 from '../../assets/mushaf_ash_shahib_a5.jpg';
-import coverMushafAlKamilA5 from '../../assets/mushaf_al_kamil_a5.jpg';
-import coverMushafAshShahibA6 from '../../assets/mushaf_ash_shahib_a6.jpg';
-import coverUtsmani1 from '../../assets/utsmani1.jpg';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
+import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import AddShoppingCartOutlinedIcon from '@mui/icons-material/AddShoppingCartOutlined';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
 import LocalMallOutlinedIcon from '@mui/icons-material/LocalMallOutlined';
@@ -49,7 +40,16 @@ function CustomDropdown({
     setIsOpen(false);
   };
 
-  const displayLabel = typeof value === 'string' ? value : (value?.label || value);
+  const matchedOpt = options.find((opt) =>
+    typeof opt === 'object' ? opt.value === value : opt === value
+  );
+  const displayLabel = matchedOpt
+    ? typeof matchedOpt === 'object'
+      ? matchedOpt.label
+      : matchedOpt
+    : typeof value === 'object'
+      ? value?.label
+      : value;
 
   return (
     <div
@@ -145,93 +145,22 @@ function CustomDropdown({
   );
 }
 
-// Filter jenis modul
-const KATEGORI_OPTIONS = [
-  'Semua Jenis',
-  'Al Haqq',
-  'Al Hisan',
-  'Tahsin Usmani',
-  'RSQ Kids',
-  'Umum',
-  'Al Quran Wakaf',
-  'Al Quran'
-];
-
 // Filter status stok
 const STATUS_STOK_OPTIONS = [
   'Semua Status',
   'Tersedia',
   'Pre-Order (PO)'
-
 ];
 
-// Data Modul
-const INITIAL_MODULS = [
-  {
-    id: 1,
-    nama: 'Asasi',
-    kategori: 'Al Haqq',
-    hargaJual: 40000,
-    stok: 85,
-    cover: coverAsasi
-  },
-  {
-    id: 2,
-    nama: 'Tahmidi',
-    kategori: 'Al Haqq',
-    hargaJual: 40000,
-    stok: 60,
-    cover: coverTahmidi
-  },
-  {
-    id: 3,
-    nama: 'Al Hisan 1',
-    kategori: 'Al Hisan',
-    hargaJual: 25000,
-    stok: 150,
-    cover: coverAlHisan1
-  },
-  {
-    id: 4,
-    nama: 'Utsmani 1',
-    kategori: 'Tahsin Usmani',
-    hargaJual: 25000,
-    stok: 0,
-    cover: coverUtsmani1
-  },
-  {
-    id: 5,
-    nama: 'Buku Doa',
-    kategori: 'RSQ Kids',
-    hargaJual: 15000,
-    stok: 4,
-    cover: coverBukuDoa
-  },
-  {
-    id: 6,
-    nama: 'Mushaf Ash Shahib A5 Terjemah',
-    kategori: 'Al Quran Wakaf',
-    hargaJual: 115000,
-    stok: 220,
-    cover: coverMushafAshShahibA5
-  },
-  {
-    id: 7,
-    nama: 'Mushaf Al Kamil A5 Terjemah',
-    kategori: 'Al Quran',
-    hargaJual: 115000,
-    stok: 115,
-    cover: coverMushafAlKamilA5
-  },
-  {
-    id: 8,
-    nama: 'Mushaf Ash Shahib A6 Terjemah',
-    kategori: 'Al Quran',
-    hargaJual: 80000,
-    stok: 95,
-    cover: coverMushafAshShahibA6
+// Hitung stok tersedia modul (stok fisik dikurangi stok yang sedang dipesan)
+const getStokTersedia = (item) => {
+  if (item.stokTersedia !== undefined && item.stokTersedia !== null) {
+    return Number(item.stokTersedia);
   }
-];
+  const fisik = Number(item.stokFisik !== undefined ? item.stokFisik : item.stok || 0);
+  const reserved = Number(item.stokReserved || 0);
+  return Math.max(0, fisik - reserved);
+};
 
 export default function KatalogModul() {
   const navigate = useNavigate();
@@ -240,46 +169,66 @@ export default function KatalogModul() {
   const [selectedKategori, setSelectedKategori] = useState('Semua Jenis');
   const [selectedStatusStok, setSelectedStatusStok] = useState('Semua Status');
   const [isLoading, setIsLoading] = useState(true);
-  const [moduls, setModuls] = useState(() => getStoredModuls());
-  
-  useEffect(() => {
-    const handleSync = () => {
-      setModuls(getStoredModuls());
-    };
-    window.addEventListener('inventory_moduls_updated', handleSync);
-    window.addEventListener('storage', handleSync);
-    return () => {
-      window.removeEventListener('inventory_moduls_updated', handleSync);
-      window.removeEventListener('storage', handleSync);
-    };
-  }, []);
+  const [moduls, setModuls] = useState([]);
+  const [jenisList, setJenisList] = useState([]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 600);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Cart State 
+  // Cart State
   const [cartItems, setCartItems] = useState(() => {
     try {
       const saved = localStorage.getItem('inventory_rsq_cart');
       return saved ? JSON.parse(saved) : [];
-    } catch (e) {
+    } catch {
       return [];
     }
   });
 
   // Toast Notifikasi
   const [notification, setNotification] = useState(null);
+  const toastTimeoutRef = useRef(null);
 
-  const showToast = (message) => {
-    setNotification(message);
-    setTimeout(() => {
+  const showToast = (message, type = 'success') => {
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    setNotification({ message, type });
+    toastTimeoutRef.current = setTimeout(() => {
       setNotification(null);
     }, 3200);
   };
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadKatalog = async () => {
+      setIsLoading(true);
+      try {
+        const [modulRes, jenisRes] = await Promise.all([
+          apiRequest('/api/modul'),
+          apiRequest('/api/jenis-modul'),
+        ]);
+        if (!isMounted) return;
+        setModuls(Array.isArray(modulRes?.data) ? modulRes.data : []);
+        setJenisList(Array.isArray(jenisRes?.data) ? jenisRes.data : []);
+      } catch (err) {
+        if (!isMounted) return;
+        showToast(err.message || 'Gagal memuat katalog modul.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadKatalog();
+
+    return () => {
+      isMounted = false;
+      if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
+    };
+  }, []);
+
+  const jenisFilterOptions = useMemo(() => {
+    return [
+      { value: 'Semua Jenis', label: 'Semua Jenis' },
+      ...jenisList.map((j) => ({ value: j.id, label: j.nama })),
+    ];
+  }, [jenisList]);
 
   // Simpan keranjang ke localStorage setiap ada perubahan
   useEffect(() => {
@@ -293,8 +242,10 @@ export default function KatalogModul() {
   // Filter modul berdasarkan pencarian, kategori, dan status stok
   const filteredModuls = moduls.filter((item) => {
     const stokTersedia = getStokTersedia(item);
-    const matchSearch = item.nama.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchKategori = selectedKategori === 'Semua Jenis' || item.kategori === selectedKategori;
+    const matchSearch = (item.nama || item.judul_modul || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchKategori =
+      selectedKategori === 'Semua Jenis' ||
+      Number(item.jenis_id) === Number(selectedKategori);
     const matchStock =
       selectedStatusStok === 'Semua Status' ||
       (selectedStatusStok === 'Tersedia' && stokTersedia > 0) ||
@@ -309,9 +260,6 @@ export default function KatalogModul() {
       maximumFractionDigits: 0
     }).format(number);
   };
-
-  // Total item di keranjang (seluruh kuantitas)
-  const totalItemsInCart = cartItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
 
   // Tambah modul ke keranjang 
   const handleAddToCart = (modul) => {
@@ -365,9 +313,19 @@ export default function KatalogModul() {
         <main style={styles.contentBody}>
           {/* Toast Notifikasi */}
           {notification && (
-            <div className="toast-responsive" style={styles.toast}>
-              <CheckCircleOutlinedIcon sx={{ fontSize: 20 }} />
-              <span>{notification}</span>
+            <div
+              className="toast-responsive"
+              style={{
+                ...styles.toast,
+                backgroundColor: notification.type === 'error' ? '#dc2626' : '#23573c'
+              }}
+            >
+              {notification.type === 'error' ? (
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 20 }} />
+              ) : (
+                <CheckCircleOutlinedIcon sx={{ fontSize: 20 }} />
+              )}
+              <span>{notification.message}</span>
             </div>
           )}
 
@@ -402,7 +360,7 @@ export default function KatalogModul() {
               <CustomDropdown
                 value={selectedKategori}
                 onChange={(val) => setSelectedKategori(val)}
-                options={KATEGORI_OPTIONS}
+                options={jenisFilterOptions}
                 className="select-wrapper-responsive"
                 style={{ width: '180px' }}
                 selectStyle={styles.customSelect}
@@ -454,7 +412,13 @@ export default function KatalogModul() {
                 >
                   {/* Gambar Cover Modul */}
                   <div style={styles.coverWrapper}>
-                    <img src={item.cover} alt={item.nama} style={styles.coverImage} />
+                    {item.cover ? (
+                      <img src={item.cover} alt={item.nama} style={styles.coverImage} />
+                    ) : (
+                      <div style={{ color: '#64748b', fontSize: '12px', fontWeight: '600' }}>
+                        Belum ada foto
+                      </div>
+                    )}
                   </div>
 
                   {/* Isi Card */}
@@ -487,42 +451,32 @@ export default function KatalogModul() {
                     </div>
 
                     {/* Tombol Aksi */}
-                    {false ? (
+                    <div style={styles.cardActionRow}>
+                      {/* Tombol + Keranjang */}
                       <button
                         type="button"
-                        disabled
-                        style={{ ...styles.btnStokHabis, cursor: 'not-allowed' }}
+                        onClick={() => handleAddToCart(item)}
+                        className="btn-secondary-outline"
+                        style={styles.btnTambahKeranjang}
                       >
-                        <span>Stok Habis</span>
+                        <AddShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />
+                        <span>Keranjang</span>
                       </button>
-                    ) : (
-                      <div style={styles.cardActionRow}>
-                        {/* Tombol + Keranjang */}
-                        <button
-                          type="button"
-                          onClick={() => handleAddToCart(item)}
-                          className="btn-secondary-outline"
-                          style={styles.btnTambahKeranjang}
-                        >
-                          <AddShoppingCartOutlinedIcon sx={{ fontSize: 18 }} />
-                          <span>Keranjang</span>
-                        </button>
 
-                        {/* Tombol Beli Langsung  */}
-                        <button
-                          type="button"
-                          onClick={() => handleBuyNow(item)}
-                          className="btn-primary-green"
-                          style={{
-                            ...styles.btnBeliLangsung,
-                            backgroundColor: isPo ? '#b45309' : '#23573c'
-                          }}
-                        >
-                          <LocalMallOutlinedIcon sx={{ fontSize: 17 }} />
-                          <span>{isPo ? 'Pesan PO' : 'Beli'}</span>
-                        </button>
-                      </div>
-                    )}
+                      {/* Tombol Beli */}
+                      <button
+                        type="button"
+                        onClick={() => handleBuyNow(item)}
+                        className="btn-primary-green"
+                        style={{
+                          ...styles.btnBeliLangsung,
+                          backgroundColor: isPo ? '#b45309' : '#23573c'
+                        }}
+                      >
+                        <LocalMallOutlinedIcon sx={{ fontSize: 17 }} />
+                        <span>{isPo ? 'Pesan PO' : 'Beli'}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -531,7 +485,9 @@ export default function KatalogModul() {
             {filteredModuls.length === 0 && (
               <div style={styles.emptyContainer}>
                 <p style={{ margin: 0, fontWeight: '600', color: '#475569', fontSize: '14px' }}>
-                  Tidak ada modul yang sesuai dengan pencarian.
+                  {searchTerm || selectedKategori !== 'Semua Jenis' || selectedStatusStok !== 'Semua Status'
+                    ? 'Tidak ada modul yang sesuai dengan pencarian.'
+                    : 'Belum ada data modul.'}
                 </p>
               </div>
             )}
