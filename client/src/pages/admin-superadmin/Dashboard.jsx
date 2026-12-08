@@ -1,35 +1,15 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import WarningAmberRoundedIcon from '@mui/icons-material/WarningAmberRounded';
-import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import MenuBookOutlinedIcon from '@mui/icons-material/MenuBookOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import AddCircleOutlineOutlinedIcon from '@mui/icons-material/AddCircleOutlineOutlined';
 import PeopleAltOutlinedIcon from '@mui/icons-material/PeopleAltOutlined';
-
-// Data Modul Awal
-const INITIAL_DASHBOARD_MODULS = [
-  { id: 1, nama: 'Asasi', kategori: 'Al Haqq', stok: 240 },
-  { id: 2, nama: 'Asasi 2', kategori: 'Al Haqq', stok: 180 },
-  { id: 3, nama: 'Tahmidi', kategori: 'Al Haqq', stok: 3 },
-  { id: 4, nama: 'Tawasuthi', kategori: 'Al Haqq', stok: 95 },
-  { id: 5, nama: 'Idadi', kategori: 'Al Haqq', stok: 1 },
-  { id: 6, nama: 'Tahsini', kategori: 'Al Haqq', stok: 85 },
-  { id: 7, nama: 'Al Hisan 1', kategori: 'Al Hisan', stok: 150 },
-  { id: 8, nama: 'Al Hisan 2', kategori: 'Al Hisan', stok: 4 },
-  { id: 9, nama: 'Al Hisan 3', kategori: 'Al Hisan', stok: 4 },
-  { id: 10, nama: 'Utsmani 1', kategori: 'Tahsin Usmani', stok: 0 },
-  { id: 11, nama: 'Utsmani 2', kategori: 'Tahsin Usmani', stok: 70 },
-  { id: 12, nama: 'Buku Doa', kategori: 'RSQ Kids', stok: 2 },
-  { id: 13, nama: 'Buku Hadist', kategori: 'RSQ Kids', stok: 90 },
-  { id: 14, nama: 'Khat', kategori: 'Umum', stok: 2 },
-  { id: 15, nama: 'Mushaf Ash Shahib A5 Terjemah', kategori: 'Al Quran Wakaf', stok: 320 },
-  { id: 16, nama: 'Mushaf Al Kamil A5 Terjemah', kategori: 'Al Quran', stok: 210 }
-];
 
 const STATUS_FILTER_OPTIONS = [
   'Semua Status',
@@ -163,25 +143,48 @@ function CustomDropdown({
 export default function Dashboard() {
   const navigate = useNavigate();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [modulList] = useState(INITIAL_DASHBOARD_MODULS);
+  const [stats, setStats] = useState({
+    total_judul_modul: 0,
+    total_stok_fisik: 0,
+    total_santri: 0
+  });
+  const [lowStockModuls, setLowStockModuls] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
 
-  // Filter modul stok menipis dan diurutkan dari stok terkecil ke terbesar
-  const lowStockModuls = useMemo(() => {
-    return modulList
-      .filter((m) => m.stok < 5)
-      .sort((a, b) => a.stok - b.stok);
-  }, [modulList]);
+  const fetchDashboardData = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError('');
+    try {
+      const res = await apiRequest('/api/dashboard');
+      const payload = res?.data || {};
+      setStats({
+        total_judul_modul: Number(payload.stats?.total_judul_modul ?? 0),
+        total_stok_fisik: Number(payload.stats?.total_stok_fisik ?? 0),
+        total_santri: Number(payload.stats?.total_santri ?? 0)
+      });
+      setLowStockModuls(Array.isArray(payload.low_stock_moduls) ? payload.low_stock_moduls : []);
+    } catch (err) {
+      setFetchError(err.message || 'Gagal memuat data dashboard.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
   // Filter berdasarkan status (Semua Status / Habis / Stok Menipis)
   const filteredLowStockModuls = useMemo(() => {
     if (statusFilter === 'Habis') {
-      return lowStockModuls.filter((m) => m.stok === 0);
+      return lowStockModuls.filter((m) => Number(m.stok) === 0);
     }
     if (statusFilter === 'Stok Menipis') {
-      return lowStockModuls.filter((m) => m.stok > 0 && m.stok < 5);
+      return lowStockModuls.filter((m) => Number(m.stok) > 0 && Number(m.stok) <= 5);
     }
     return lowStockModuls;
   }, [lowStockModuls, statusFilter]);
@@ -194,11 +197,9 @@ export default function Dashboard() {
   }, [filteredLowStockModuls, currentPage]);
 
   // Statistik Utama
-  const totalJudulModul = modulList.length;
-  const totalStokFisik = useMemo(() => {
-    return modulList.reduce((sum, item) => sum + Number(item.stok || 0), 0);
-  }, [modulList]);
-  const totalPembeli = 24;
+  const totalJudulModul = stats.total_judul_modul;
+  const totalStokFisik = stats.total_stok_fisik;
+  const totalSantri = stats.total_santri;
 
   return (
     <div style={styles.layoutContainer}>
@@ -225,7 +226,7 @@ export default function Dashboard() {
             <div style={styles.statCard}>
               <div style={styles.statInfo}>
                 <div style={styles.statLabel}>Total Judul Modul</div>
-                <div style={styles.statValue}>{totalJudulModul}</div>
+                <div style={styles.statValue}>{isLoading ? '...' : totalJudulModul}</div>
               </div>
               <div style={{ ...styles.statIconBox, backgroundColor: '#e8f5ed', color: '#23573c' }}>
                 <MenuBookOutlinedIcon sx={{ fontSize: 26 }} />
@@ -236,18 +237,18 @@ export default function Dashboard() {
             <div style={styles.statCard}>
               <div style={styles.statInfo}>
                 <div style={styles.statLabel}>Total Stok Fisik</div>
-                <div style={styles.statValue}>{totalStokFisik.toLocaleString('id-ID')}</div>
+                <div style={styles.statValue}>{isLoading ? '...' : totalStokFisik.toLocaleString('id-ID')}</div>
               </div>
               <div style={{ ...styles.statIconBox, backgroundColor: '#e8f5ed', color: '#23573c' }}>
                 <Inventory2OutlinedIcon sx={{ fontSize: 26 }} />
               </div>
             </div>
 
-            {/* Card 3: Total Pembeli */}
+            {/* Card 3: Total Santri */}
             <div style={styles.statCard}>
               <div style={styles.statInfo}>
-                <div style={styles.statLabel}>Total Pembeli</div>
-                <div style={styles.statValue}>{totalPembeli}</div>
+                <div style={styles.statLabel}>Total Santri</div>
+                <div style={styles.statValue}>{isLoading ? '...' : totalSantri}</div>
               </div>
               <div style={{ ...styles.statIconBox, backgroundColor: '#e8f5ed', color: '#23573c' }}>
                 <PeopleAltOutlinedIcon sx={{ fontSize: 26 }} />
@@ -281,7 +282,22 @@ export default function Dashboard() {
                 />
               </div>
 
-              {filteredLowStockModuls.length > 0 ? (
+              {fetchError ? (
+                <div style={styles.emptyBox}>
+                  <WarningAmberRoundedIcon sx={{ fontSize: 40, color: '#dc2626', marginBottom: '8px' }} />
+                  <div style={{ fontWeight: '700', color: '#dc2626', fontSize: '14.5px' }}>
+                    {fetchError}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchDashboardData}
+                    className="btn-primary-green"
+                    style={{ ...styles.btnRestockTable, marginTop: '12px' }}
+                  >
+                    Coba Lagi
+                  </button>
+                </div>
+              ) : (
                 <>
                   <div style={styles.tableContainer}>
                     <table style={styles.table}>
@@ -289,58 +305,92 @@ export default function Dashboard() {
                         <tr style={styles.thRow}>
                           <th style={{ ...styles.th, width: '40px', textAlign: 'center' }}>NO</th>
                           <th style={styles.th}>JUDUL MODUL</th>
-                          <th style={styles.th}>KATEGORI</th>
-                          <th style={{ ...styles.th, textAlign: 'center' }}>SISA STOK</th>
+                          <th style={styles.th}>JENIS</th>
+                          <th style={{ ...styles.th, textAlign: 'center' }}>STOK MODUL</th>
                           <th style={styles.th}>STATUS</th>
                           <th style={{ ...styles.th, textAlign: 'center' }}>AKSI</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {paginatedLowStockModuls.map((modul, idx) => {
-                          const isHabis = modul.stok === 0;
-                          const rowNumber = (currentPage - 1) * itemsPerPage + idx + 1;
+                        {isLoading ? (
+                          <tr>
+                            <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                              Memuat data dashboard...
+                            </td>
+                          </tr>
+                        ) : paginatedLowStockModuls.length > 0 ? (
+                          paginatedLowStockModuls.map((modul, idx) => {
+                            const isHabis = modul.stok === 0;
+                            const rowNumber = (currentPage - 1) * itemsPerPage + idx + 1;
 
-                          return (
-                            <tr key={modul.id} style={styles.tr}>
-                              <td style={{ ...styles.td, textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
-                                {rowNumber}
-                              </td>
-                              <td style={styles.td}>
-                                <div style={styles.namaModulOnly}>
-                                  {modul.nama}
-                                </div>
-                              </td>
-                              <td style={styles.td}>
-                                <div style={styles.jenisTextPlainBold}>
-                                  {modul.kategori}
-                                </div>
-                              </td>
-                              <td style={{ ...styles.td, textAlign: 'center' }}>
-                                <span style={styles.stokValue}>
-                                  {modul.stok}
-                                </span>
-                              </td>
-                              <td style={styles.td}>
-                                {isHabis ? (
-                                  <span style={styles.statusHabisNoDot}>Habis</span>
-                                ) : (
-                                  <span style={styles.statusMenipisNoDot}>Stok Menipis</span>
-                                )}
-                              </td>
-                              <td style={{ ...styles.td, textAlign: 'center' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => navigate('/modul-masuk')}
-                                  className="btn-primary-green"
-                                  style={styles.btnRestockTable}
-                                >
-                                  <AddCircleOutlineOutlinedIcon sx={{ fontSize: 16 }} />
-                                  <span>Tambah</span>
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
+                            return (
+                              <tr key={modul.id} style={styles.tr}>
+                                <td style={{ ...styles.td, textAlign: 'center', color: '#64748b', fontWeight: '600' }}>
+                                  {rowNumber}
+                                </td>
+                                <td style={styles.td}>
+                                  <div style={styles.namaModulOnly}>
+                                    {modul.nama}
+                                  </div>
+                                </td>
+                                <td style={styles.td}>
+                                  <div style={styles.jenisTextPlainBold}>
+                                    {modul.kategori}
+                                  </div>
+                                </td>
+                                <td style={{ ...styles.td, textAlign: 'center' }}>
+                                  <div>
+                                    <span style={styles.stokValue}>
+                                      {modul.stokFisik !== undefined ? modul.stokFisik : modul.stok}
+                                    </span>
+                                    <span
+                                      style={{
+                                        fontSize: '11px',
+                                        color: Number(modul.stokTersedia ?? modul.stok) > 0 ? '#16a34a' : '#dc2626',
+                                        display: 'block',
+                                        marginTop: '2px',
+                                        whiteSpace: 'nowrap'
+                                      }}
+                                    >
+                                      Tersedia: {modul.stokTersedia !== undefined ? modul.stokTersedia : modul.stok}
+                                      {Boolean(modul.stokReserved) && (
+                                        <span style={{ color: '#d97706', fontWeight: '600', marginLeft: '4px' }}>
+                                          ({modul.stokReserved} dipesan)
+                                        </span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td style={styles.td}>
+                                  {isHabis ? (
+                                    <span style={styles.statusHabisNoDot}>Habis</span>
+                                  ) : (
+                                    <span style={styles.statusMenipisNoDot}>Stok Menipis</span>
+                                  )}
+                                </td>
+                                <td style={{ ...styles.td, textAlign: 'center' }}>
+                                  <button
+                                    type="button"
+                                    onClick={() => navigate('/modul-masuk')}
+                                    className="btn-primary-green"
+                                    style={styles.btnRestockTable}
+                                  >
+                                    <AddCircleOutlineOutlinedIcon sx={{ fontSize: 16 }} />
+                                    <span>Tambah</span>
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        ) : (
+                          <tr>
+                            <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                              {statusFilter !== 'Semua Status'
+                                ? 'Tidak ada data modul yang sesuai dengan pencarian.'
+                                : 'Semua stok modul terpenuhi.'}
+                            </td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -388,20 +438,6 @@ export default function Dashboard() {
                     </div>
                   </div>
                 </>
-              ) : (
-                <div style={styles.emptyBox}>
-                  <CheckCircleOutlineRoundedIcon sx={{ fontSize: 44, color: '#16a34a', marginBottom: '8px' }} />
-                  <div style={{ fontWeight: '700', color: '#166534', fontSize: '15px' }}>
-                    {lowStockModuls.length === 0
-                      ? 'Semua Stok Modul Terpenuhi'
-                      : `Tidak Ada Modul Berstatus ${statusFilter}`}
-                  </div>
-                  <p style={{ color: '#475569', fontSize: '13px', margin: '4px 0 0' }}>
-                    {lowStockModuls.length === 0
-                      ? 'Tidak ada modul yang memiliki stok kurang dari 5.'
-                      : `Saat ini tidak ada modul dengan status "${statusFilter}".`}
-                  </p>
-                </div>
               )}
           </div>
         </main>

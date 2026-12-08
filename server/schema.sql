@@ -1,13 +1,13 @@
 CREATE DATABASE IF NOT EXISTS `inventory_rsq`;
 USE `inventory_rsq`;
 
--- 1. TABEL USERS (Super Admin, Admin, Peserta)
+-- 1. TABEL USERS (Super Admin, Admin, Santri)
 CREATE TABLE IF NOT EXISTS `users` (
   `id` INT AUTO_INCREMENT PRIMARY KEY,
   `nama` VARCHAR(100) NOT NULL,
   `email` VARCHAR(100) NOT NULL UNIQUE,
   `password` VARCHAR(255) NOT NULL,
-  `role` ENUM('super_admin', 'admin', 'peserta') NOT NULL DEFAULT 'peserta',
+  `role` ENUM('super_admin', 'admin', 'santri') NOT NULL DEFAULT 'santri',
   `no_hp` VARCHAR(20) DEFAULT NULL,
   `alamat` TEXT DEFAULT NULL,
   `foto` VARCHAR(255) DEFAULT NULL,

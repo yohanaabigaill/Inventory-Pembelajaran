@@ -1150,12 +1150,12 @@ function DetailPengirimanModal({
             </div>
           </div>
 
-          {/* Data Pembeli & Pengiriman */}
+          {/* Data Santri & Pengiriman */}
           <div style={styles.detailSection}>
-            <div style={styles.detailSectionTitle}>Data Pembeli & Pengiriman</div>
+            <div style={styles.detailSectionTitle}>Data Santri & Pengiriman</div>
             <div style={styles.detailRecipientGrid} className="modal-form-grid2">
               <div>
-                <span style={styles.detailFieldLabel}>Nama Pembeli</span>
+                <span style={styles.detailFieldLabel}>Nama Santri</span>
                 <div style={styles.detailFieldValue}>{selectedDetail.namaPembeli}</div>
               </div>
               <div>
@@ -1515,7 +1515,7 @@ export default function StatusPengiriman() {
                   <SearchOutlinedIcon sx={{ color: '#23573c', fontSize: 20, flexShrink: 0 }} />
                   <input
                     type="text"
-                    placeholder="Cari nama pembeli..."
+                    placeholder="Cari nama santri..."
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -1580,7 +1580,7 @@ export default function StatusPengiriman() {
                   <thead>
                     <tr style={styles.thRow}>
                       <th style={{ ...styles.th, textAlign: 'center' }}>NO</th>
-                      <th style={{ ...styles.th, paddingLeft: '20px' }}>PEMBELI</th>
+                      <th style={{ ...styles.th, paddingLeft: '20px' }}>SANTRI</th>
                       <th style={{ ...styles.th, paddingLeft: '20px' }}>STATUS</th>
                       <th style={{ ...styles.th, textAlign: 'center' }}>AKSI</th>
                     </tr>

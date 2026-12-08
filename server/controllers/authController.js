@@ -32,7 +32,7 @@ const isBcryptHash = (value = '') =>
   value.startsWith('$2a$') || value.startsWith('$2b$') || value.startsWith('$2y$');
 
 const getTargetRouteByRole = (role) =>
-  role === 'peserta' ? '/katalog-modul' : '/dashboard';
+  role === 'santri' ? '/katalog-modul' : '/dashboard';
 
 const sendOtpEmail = async (toEmail, otpCode) => {
   const smtpUser = process.env.SMTP_USER;
@@ -108,7 +108,7 @@ export const register = async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, BCRYPT_SALT_ROUNDS);
     const [result] = await pool.query(
       'INSERT INTO users (nama, email, password, role, no_hp) VALUES (?, ?, ?, ?, ?)',
-      [nama, email, hashedPassword, 'peserta', noHp ? String(noHp).trim() : null]
+      [nama, email, hashedPassword, 'santri', noHp ? String(noHp).trim() : null]
     );
 
     return res.status(201).json({
@@ -118,7 +118,7 @@ export const register = async (req, res) => {
         id: result.insertId,
         nama,
         email,
-        role: 'peserta',
+        role: 'santri',
       },
     });
   } catch (error) {

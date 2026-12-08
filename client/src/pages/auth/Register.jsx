@@ -166,7 +166,7 @@ export default function Register() {
                 mb: { xs: 1, md: 1.5 },
               }}
             >
-              Pendaftaran Akun Peserta
+              Pendaftaran Akun Santri
             </Typography>
 
             <Typography
@@ -177,7 +177,7 @@ export default function Register() {
                 display: { xs: "none", sm: "block" },
               }}
             >
-              Daftarkan diri Anda sebagai peserta untuk menikmati kemudahan melihat katalog modul, memilih metode pengiriman, serta memantau status pemesanan.
+              Daftarkan diri Anda sebagai santri untuk menikmati kemudahan melihat katalog modul, memilih metode pengiriman, serta memantau status pemesanan.
             </Typography>
           </Box>
         </Box>

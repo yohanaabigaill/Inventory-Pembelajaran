@@ -32,8 +32,8 @@ function ScrollToTop() {
 const PENGELOLA_ROLES = ['super_admin', 'admin'];
 const SUPER_ADMIN_ROLES = ['super_admin'];
 const ADMIN_ROLES = ['admin'];
-const PESERTA_ROLES = ['peserta'];
-const ALL_ROLES = ['super_admin', 'admin', 'peserta'];
+const SANTRI_ROLES = ['santri'];
+const ALL_ROLES = ['super_admin', 'admin', 'santri'];
 
 function App() {
   return (
@@ -124,11 +124,11 @@ function App() {
           }
         />
 
-        {/* Peserta */}
+        {/* Santri */}
         <Route
           path="/katalog-modul"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <KatalogModul />
             </ProtectedRoute>
           }
@@ -136,7 +136,7 @@ function App() {
         <Route
           path="/keranjang"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <Keranjang />
             </ProtectedRoute>
           }
@@ -144,7 +144,7 @@ function App() {
         <Route
           path="/checkout"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <Checkout />
             </ProtectedRoute>
           }
@@ -152,7 +152,7 @@ function App() {
         <Route
           path="/konfirmasi-pesanan"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <Checkout />
             </ProtectedRoute>
           }
@@ -160,7 +160,7 @@ function App() {
         <Route
           path="/pesanan"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <PesananSaya />
             </ProtectedRoute>
           }
@@ -168,7 +168,7 @@ function App() {
         <Route
           path="/pesanan/:id"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <DetailPesanan />
             </ProtectedRoute>
           }
@@ -176,7 +176,7 @@ function App() {
         <Route
           path="/detail-pesanan/:id"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <DetailPesanan />
             </ProtectedRoute>
           }
@@ -184,7 +184,7 @@ function App() {
         <Route
           path="/detail-pesanan"
           element={
-            <ProtectedRoute allowedRoles={PESERTA_ROLES}>
+            <ProtectedRoute allowedRoles={SANTRI_ROLES}>
               <DetailPesanan />
             </ProtectedRoute>
           }

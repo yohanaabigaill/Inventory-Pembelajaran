@@ -295,9 +295,9 @@ export default function KatalogModul() {
 
   return (
     <div style={styles.layoutContainer}>
-      {/* Sidebar role peserta */}
+      {/* Sidebar role santri */}
       <Sidebar
-        role="peserta"
+        role="santri"
         activeMenu="Katalog Modul"
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
