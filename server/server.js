@@ -7,6 +7,7 @@ import jenisModulRoutes from './routes/jenisModulRoutes.js';
 import modulRoutes from './routes/modulRoutes.js';
 import modulMasukRoutes from './routes/modulMasukRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import stokOpnameRoutes from './routes/stokOpnameRoutes.js';
 
 dotenv.config({ path: new URL('./.env', import.meta.url) });
 
@@ -29,6 +30,7 @@ app.use('/api/jenis-modul', jenisModulRoutes);
 app.use('/api/modul', modulRoutes);
 app.use('/api/modul-masuk', modulMasukRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/stok-opname', stokOpnameRoutes);
 
 // Rute tes backend
 app.get('/api/health', async (req, res) => {

@@ -1,26 +1,30 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
+import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 
-// Utilitas data 
-import {
-  MONTH_NAMES,
-  KATEGORI_OPTIONS,
-  createDefaultModulData,
-  loadMonthlyData,
-  saveMonthlyData,
-  getStoredActiveMonth,
-  saveStoredActiveMonth,
-  getStoredActiveYear,
-  saveStoredActiveYear,
-  STOK_OPNAME_UPDATE_EVENT
-} from '../../utils/stokOpnameStorage';
+const MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember'
+];
 
 const NOW = new Date();
 const CURRENT_YEAR = NOW.getFullYear();
@@ -376,27 +380,18 @@ function MonthYearCalendarPicker({
 
 export default function StokOpname() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [selectedTahun, setSelectedTahun] = useState(() => getStoredActiveYear());
-  const [selectedBulan, setSelectedBulan] = useState(() => getStoredActiveMonth());
+  const [selectedTahun, setSelectedTahun] = useState(() => String(CURRENT_YEAR));
+  const [selectedBulan, setSelectedBulan] = useState(() => MONTH_NAMES[CURRENT_MONTH_INDEX] || 'Desember');
 
-  // Data stok opname tersinkronisasi di memori sesi (reset saat refresh)
-  const [monthlyData, setMonthlyData] = useState(() => loadMonthlyData());
-
-  // Sinkronisasi otomatis antar tab / halaman dalam sesi aktif
-  useEffect(() => {
-    const handleSync = () => {
-      const latest = loadMonthlyData();
-      setMonthlyData((prev) => (prev === latest ? prev : latest));
-      const m = getStoredActiveMonth();
-      const y = getStoredActiveYear();
-      if (m) setSelectedBulan((prev) => (prev === m ? prev : m));
-      if (y) setSelectedTahun((prev) => (prev === y ? prev : y));
-    };
-    window.addEventListener(STOK_OPNAME_UPDATE_EVENT, handleSync);
-    return () => {
-      window.removeEventListener(STOK_OPNAME_UPDATE_EVENT, handleSync);
-    };
-  }, []);
+  const [jenisList, setJenisList] = useState([]);
+  const [currentPeriodData, setCurrentPeriodData] = useState({
+    statusPeriode: 'Belum Diinput',
+    catatanPenolakan: '',
+    tanggalVerifikasi: null,
+    items: []
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Semua Jenis');
@@ -427,21 +422,15 @@ export default function StokOpname() {
     };
   }, []);
 
-  const effectiveBulan = selectedBulan === 'Bulan' ? (MONTH_NAMES[CURRENT_MONTH_INDEX] || 'November') : selectedBulan;
-  const effectiveYear = selectedTahun === 'Tahun' ? '2026' : selectedTahun;
+  const effectiveBulan = selectedBulan === 'Bulan' ? (MONTH_NAMES[CURRENT_MONTH_INDEX] || 'Desember') : selectedBulan;
+  const effectiveYear = selectedTahun === 'Tahun' ? String(CURRENT_YEAR) : selectedTahun;
 
   const selectedMonthIndex = useMemo(() => {
     const idx = MONTH_NAMES.indexOf(effectiveBulan);
-    return idx >= 0 ? idx : 9;
+    return idx >= 0 ? idx : CURRENT_MONTH_INDEX;
   }, [effectiveBulan]);
 
-  const selectedYearNum = Number(effectiveYear) || 2026;
-
-  const isPastMonth = useMemo(() => {
-    if (selectedYearNum < CURRENT_YEAR) return true;
-    if (selectedYearNum === CURRENT_YEAR && selectedMonthIndex < CURRENT_MONTH_INDEX) return true;
-    return false;
-  }, [selectedYearNum, selectedMonthIndex]);
+  const selectedYearNum = Number(effectiveYear) || CURRENT_YEAR;
 
   // Validasi sesuai bulan
   const isFutureMonth = useMemo(() => {
@@ -454,115 +443,86 @@ export default function StokOpname() {
     return `${effectiveYear}-${String(selectedMonthIndex + 1).padStart(2, '0')}`;
   }, [effectiveYear, selectedMonthIndex]);
 
-  // Ambil data untuk periode yang dipilih
-  const currentPeriodData = useMemo(() => {
-    const raw = monthlyData[selectedMonthKey];
-    if (!raw) {
-      return {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-    }
-    if (Array.isArray(raw)) {
-      const hasDitolak = raw.some((i) => i.status === 'Ditolak');
-      const hasMenunggu = raw.some((i) => i.status === 'Menunggu Verifikasi');
-      const hasDisetujui = raw.every((i) => i.status === 'Disetujui');
-      return {
-        statusPeriode: hasDitolak ? 'Ditolak' : hasMenunggu ? 'Menunggu Verifikasi' : hasDisetujui ? 'Disetujui' : 'Belum Diinput',
-        catatanPenolakan: hasDitolak ? 'Mohon hitung ulang fisik modul yang memiliki selisih fisik.' : '',
-        tanggalVerifikasi: hasDitolak || hasDisetujui ? '19 Oktober 2026, 23:15 WIB' : null,
-        items: raw
-      };
-    }
-    return raw;
-  }, [monthlyData, selectedMonthKey]);
+  // Muat daftar jenis modul untuk dropdown
+  useEffect(() => {
+    let isMounted = true;
+    const fetchJenis = async () => {
+      try {
+        const res = await apiRequest('/api/jenis-modul');
+        if (!isMounted) return;
+        setJenisList(Array.isArray(res?.data) ? res.data : []);
+      } catch {
+      }
+    };
+    fetchJenis();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Muat data stok opname sesuai periode yang dipilih
+  useEffect(() => {
+    let isMounted = true;
+    const fetchStokOpname = async () => {
+      setIsLoading(true);
+      try {
+        const res = await apiRequest(`/api/stok-opname?periode=${encodeURIComponent(selectedMonthKey)}`);
+        if (!isMounted) return;
+        const data = res?.data || {};
+        setCurrentPeriodData({
+          statusPeriode: data.statusPeriode || 'Belum Diinput',
+          catatanPenolakan: data.catatanPenolakan || '',
+          tanggalVerifikasi: data.tanggalVerifikasi || null,
+          items: Array.isArray(data.items) ? data.items : []
+        });
+      } catch (err) {
+        if (!isMounted) return;
+        showToast(err.message || 'Gagal memuat data stok opname.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+    fetchStokOpname();
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedMonthKey]);
+
+  const kategoriOptions = useMemo(() => {
+    return ['Semua Jenis', ...jenisList.map((j) => j.nama)];
+  }, [jenisList]);
 
   const currentModulList = useMemo(() => currentPeriodData.items || [], [currentPeriodData]);
   const statusPeriode = currentPeriodData.statusPeriode || 'Belum Diinput';
   const isPeriodDitolak = statusPeriode === 'Ditolak' || currentModulList.some((it) => it.status === 'Ditolak');
-  const isPeriodMenunggu = statusPeriode === 'Menunggu Verifikasi' || (!isPeriodDitolak && currentModulList.every((it) => it.status === 'Menunggu Verifikasi'));
-  const isPeriodDisetujui = statusPeriode === 'Disetujui' || (!isPeriodDitolak && !isPeriodMenunggu && currentModulList.every((it) => it.status === 'Disetujui'));
+  const isPeriodMenunggu =
+    statusPeriode === 'Menunggu Verifikasi' ||
+    (!isPeriodDitolak && currentModulList.length > 0 && currentModulList.every((it) => it.status === 'Menunggu Verifikasi'));
+  const isPeriodDisetujui =
+    statusPeriode === 'Disetujui' ||
+    (!isPeriodDitolak && !isPeriodMenunggu && currentModulList.length > 0 && currentModulList.every((it) => it.status === 'Disetujui'));
   const isPeriodDisabled = isPeriodDisetujui || isPeriodMenunggu || isFutureMonth;
 
-  // Handler Perubahan Input Fisik (jika modul ditolak)
+  // Handler Perubahan Input Fisik
   const handleFisikChange = (id, val) => {
-    if (isFutureMonth) return;
+    if (isFutureMonth || isPeriodDisetujui || isPeriodMenunggu) return;
     const numericVal = val === '' ? '' : parseInt(val, 10);
     if (numericVal !== '' && isNaN(numericVal)) return;
 
-    setMonthlyData((prev) => {
-      const existing = prev[selectedMonthKey] || {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-      const itemsList = Array.isArray(existing) ? existing : existing.items;
-
-      const updatedItems = itemsList.map((item) => {
-        if (item.id === id) {
-          // Modul yang terkunci untuk status disetujui dan menunggu verifikasi
-          if (item.isLocked || item.status === 'Disetujui' || item.status === 'Menunggu Verifikasi') {
-            return item;
-          }
-          return {
-            ...item,
-            inputFisik: numericVal,
-            // ubah status Sudah Diinput
-            status: numericVal === '' ? 'Belum Diinput' : 'Sudah Diinput'
-          };
+    setCurrentPeriodData((prev) => ({
+      ...prev,
+      items: (prev.items || []).map((item) => {
+        if (item.id !== id) return item;
+        if (item.isLocked || item.status === 'Disetujui' || item.status === 'Menunggu Verifikasi') {
+          return item;
         }
-        return item;
-      });
-
-      // Simpan pembaruan data modul ke periode yang aktif
-      const nextData = {
-        ...prev,
-        [selectedMonthKey]: Array.isArray(existing)
-          ? updatedItems
-          : { ...existing, items: updatedItems }
-      };
-
-      saveMonthlyData(nextData);
-      return nextData;
-    });
-  };
-
-  // Handler Perubahan Catatan
-  const _handleCatatanChange = (id, val) => {
-    setMonthlyData((prev) => {
-      const existing = prev[selectedMonthKey] || {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-      const itemsList = Array.isArray(existing) ? existing : existing.items;
-
-      const updatedItems = itemsList.map((item) => {
-        if (item.id === id) {
-          return {
-            ...item,
-            catatan: val,
-            status: item.status === 'Belum Diinput' ? 'Draf' : item.status
-          };
-        }
-        return item;
-      });
-
-      // Simpan pembaruan data modul ke periode yang aktif
-      const nextData = {
-        ...prev,
-        [selectedMonthKey]: Array.isArray(existing)
-          ? updatedItems
-          : { ...existing, items: updatedItems }
-      };
-
-      saveMonthlyData(nextData);
-      return nextData;
-    });
+        return {
+          ...item,
+          inputFisik: numericVal,
+          status: numericVal === '' ? 'Belum Diinput' : 'Sudah Diinput'
+        };
+      })
+    }));
   };
 
   // Filter Jenis Modul
@@ -600,54 +560,35 @@ export default function StokOpname() {
       return;
     }
 
-    const targetIds = Array.from(selectedItemIds);
+    const targetSet = new Set(selectedItemIds);
 
-    setMonthlyData((prev) => {
-      const existing = prev[selectedMonthKey] || {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-      const itemsList = Array.isArray(existing) ? existing : existing.items;
-      const targetSet = new Set(targetIds);
-
-      const updatedItems = itemsList.map((item) => {
-        if (targetSet.has(item.id)) {
-          if (item.isLocked || item.status === 'Disetujui' || item.status === 'Menunggu Verifikasi') {
-            return item;
-          }
-          return {
-            ...item,
-            inputFisik: item.stokSistem,
-            status: 'Sudah Diinput'
-          };
+    setCurrentPeriodData((prev) => ({
+      ...prev,
+      items: (prev.items || []).map((item) => {
+        if (!targetSet.has(item.id)) return item;
+        if (item.isLocked || item.status === 'Disetujui' || item.status === 'Menunggu Verifikasi') {
+          return item;
         }
-        return item;
-      });
-
-      const nextData = {
-        ...prev,
-        [selectedMonthKey]: Array.isArray(existing)
-          ? updatedItems
-          : { ...existing, items: updatedItems }
-      };
-
-      saveMonthlyData(nextData);
-      return nextData;
-    });
+        return {
+          ...item,
+          inputFisik: item.stokSistem,
+          status: 'Sudah Diinput'
+        };
+      })
+    }));
   };
 
   // Pagination
   const totalPages = Math.ceil(filteredData.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedData = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
+    const start = (safeCurrentPage - 1) * itemsPerPage;
     return filteredData.slice(start, start + itemsPerPage);
-  }, [filteredData, currentPage]);
+  }, [filteredData, safeCurrentPage]);
 
   // Simpan Draf
-  const handleSimpanDraf = () => {
-    if (isPeriodDisetujui || isPeriodMenunggu || isFutureMonth) return;
+  const handleSimpanDraf = async () => {
+    if (isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting) return;
     const filledCount = currentModulList.filter((item) => item.inputFisik !== '').length;
 
     if (filledCount === 0) {
@@ -655,42 +596,33 @@ export default function StokOpname() {
       return;
     }
 
-    setMonthlyData((prev) => {
-      const existing = prev[selectedMonthKey] || {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-      const itemsList = Array.isArray(existing) ? existing : existing.items;
-
-      const updatedList = itemsList.map((item) => {
-        if (item.isLocked || item.status === 'Disetujui' || item.status === 'Menunggu Verifikasi') {
-          return item;
-        }
-        return {
-          ...item,
-          // ubah status Draf
-          status: item.inputFisik !== '' ? 'Draf' : 'Belum Diinput'
-        };
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest('/api/stok-opname/draft', {
+        method: 'POST',
+        body: JSON.stringify({
+          periode: selectedMonthKey,
+          items: currentModulList.map((item) => ({
+            modul_id: item.modul_id || item.id,
+            inputFisik: item.inputFisik,
+            catatan: item.catatan || '',
+          })),
+        }),
       });
-
-      const nextData = {
-        ...prev,
-        [selectedMonthKey]: Array.isArray(existing)
-          ? updatedList
-          : { ...existing, items: updatedList }
-      };
-
-      saveMonthlyData(nextData);
-      return nextData;
-    });
-    showToast('Draf berhasil disimpan', 'success');
+      if (res?.data) {
+        setCurrentPeriodData(res.data);
+      }
+      showToast(res?.message || 'Draf berhasil disimpan', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menyimpan draf stok opname.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Ajukan Verifikasi / Ajukan Verifikasi Ulang
-  const handleAjukanVerifikasi = () => {
-    if (isPeriodDisetujui || isPeriodMenunggu || isFutureMonth) return;
+  const handleAjukanVerifikasi = async () => {
+    if (isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting) return;
     const uncompletedItems = currentModulList.filter((item) => item.inputFisik === '');
 
     if (uncompletedItems.length > 0) {
@@ -698,44 +630,33 @@ export default function StokOpname() {
       return;
     }
 
-    setMonthlyData((prev) => {
-      const existing = prev[selectedMonthKey] || {
-        statusPeriode: 'Belum Diinput',
-        catatanPenolakan: '',
-        tanggalVerifikasi: null,
-        items: createDefaultModulData('Belum Diinput')
-      };
-      const itemsList = Array.isArray(existing) ? existing : existing.items;
-
-      const updatedList = itemsList.map((item) => {
-        if (item.status === 'Disetujui') {
-          return { ...item, isLocked: true };
-        }
-        return {
-          ...item,
-          // ubah status Menunggu Verifikasi
-          status: 'Menunggu Verifikasi'
-        };
+    setIsSubmitting(true);
+    try {
+      const res = await apiRequest('/api/stok-opname/submit', {
+        method: 'POST',
+        body: JSON.stringify({
+          periode: selectedMonthKey,
+          items: currentModulList.map((item) => ({
+            modul_id: item.modul_id || item.id,
+            inputFisik: item.inputFisik,
+            catatan: item.catatan || '',
+          })),
+        }),
       });
-
-      const nextData = {
-        ...prev,
-        [selectedMonthKey]: {
-          ...(Array.isArray(existing) ? {} : existing),
-          statusPeriode: 'Menunggu Verifikasi',
-          catatanPenolakan: '',
-          items: updatedList
-        }
-      };
-
-      saveMonthlyData(nextData);
-      return nextData;
-    });
-
-    if (isPeriodDitolak) {
-      showToast('Revisi stok opname berhasil diajukan ulang!', 'success');
-    } else {
-      showToast('Stok opname berhasil diajukan!', 'success');
+      if (res?.data) {
+        setCurrentPeriodData(res.data);
+      }
+      showToast(
+        res?.message ||
+          (isPeriodDitolak
+            ? 'Revisi stok opname berhasil diajukan ulang!'
+            : 'Stok opname berhasil diajukan!'),
+        'success'
+      );
+    } catch (err) {
+      showToast(err.message || 'Gagal mengajukan verifikasi stok opname.', 'error');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -796,6 +717,88 @@ export default function StokOpname() {
             </div>
           )}
 
+          {/* Status Periode Banner */}
+          {!isPeriodDitolak && (() => {
+            const bannerConfig = isFutureMonth
+              ? {
+                  variant: styles.statusBannerEmpty,
+                  icon: <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#64748b' }} />,
+                  titleColor: '#334155',
+                  descColor: '#475569',
+                  title: 'Periode Belum Tersedia',
+                  desc: `Stok opname belum dapat dilakukan untuk periode ${effectiveBulan} ${effectiveYear}.`,
+                }
+              : isPeriodDisetujui
+                ? {
+                    variant: styles.statusBannerApproved,
+                    icon: <CheckCircleOutlinedIcon sx={{ fontSize: 22, color: '#15803d' }} />,
+                    titleColor: '#166534',
+                    descColor: '#15803d',
+                    title: 'Hasil Stok Opname Telah Disetujui',
+                    desc: `Stok opname periode ${effectiveBulan} ${effectiveYear} telah disetujui.`,
+                  }
+                : isPeriodMenunggu
+                  ? {
+                      variant: styles.statusBannerWaiting,
+                      icon: <AccessTimeOutlinedIcon sx={{ fontSize: 22, color: '#b45309' }} />,
+                      titleColor: '#92400e',
+                      descColor: '#b45309',
+                      title: 'Menunggu Verifikasi Super Admin',
+                      desc: `Stok opname periode ${effectiveBulan} ${effectiveYear} telah diajukan dan sedang menunggu verifikasi.`,
+                    }
+                  : statusPeriode === 'Draf'
+                    ? {
+                        variant: styles.statusBannerDraft,
+                        icon: <SaveOutlinedIcon sx={{ fontSize: 22, color: '#0369a1' }} />,
+                        titleColor: '#075985',
+                        descColor: '#0369a1',
+                        title: 'Draf Stok Opname Tersimpan',
+                        desc: `Data stok opname periode ${effectiveBulan} ${effectiveYear} tersimpan sebagai draf. Lengkapi seluruh modul lalu klik Ajukan Verifikasi.`,
+                      }
+                    : {
+                        variant: styles.statusBannerEmpty,
+                        icon: <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#64748b' }} />,
+                        titleColor: '#334155',
+                        descColor: '#475569',
+                        title: 'Belum Diinput',
+                        desc: `Silakan input stok fisik modul untuk periode ${effectiveBulan} ${effectiveYear}.`,
+                      };
+
+            return (
+              <div style={{ ...styles.statusBannerBase, ...bannerConfig.variant }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  {bannerConfig.icon}
+                  <div>
+                    <strong style={{ color: bannerConfig.titleColor, fontSize: '13.5px' }}>
+                      {bannerConfig.title}
+                    </strong>
+                    <div style={{ color: bannerConfig.descColor, fontSize: '12.5px', marginTop: '2px' }}>
+                      {bannerConfig.desc}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Rejection Alert Banner (jika periode Ditolak) */}
+          {isPeriodDitolak && (
+            <div style={styles.rejectionBanner}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                <CancelOutlinedIcon sx={{ fontSize: 22, color: '#b91c1c', marginTop: '2px', flexShrink: 0 }} />
+                <div>
+                  <strong style={{ color: '#991b1b', fontSize: '13.5px' }}>
+                    Pengajuan Stok Opname Ditolak oleh Super Admin
+                  </strong>
+                  <div style={{ color: '#b91c1c', fontSize: '12.5px', marginTop: '2px' }}>
+                    Catatan Super Admin:{' '}
+                    <em>"{currentPeriodData.catatanPenolakan || 'Mohon hitung ulang fisik modul yang memiliki selisih.'}"</em>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Filter Card */}
           <div className="filter-card-responsive" style={styles.filterCard}>
             <div className="filter-left-responsive" style={styles.filterLeft}>
@@ -825,7 +828,7 @@ export default function StokOpname() {
                   setSelectedCategory(val);
                   setCurrentPage(1);
                 }}
-                options={KATEGORI_OPTIONS}
+                options={kategoriOptions}
                 className="select-wrapper-responsive"
                 style={{ width: '135px', flexShrink: 0 }}
                 selectStyle={styles.customSelect}
@@ -839,8 +842,6 @@ export default function StokOpname() {
                 onSelect={(m, y) => {
                   setSelectedBulan(m);
                   setSelectedTahun(y);
-                  saveStoredActiveMonth(m);
-                  saveStoredActiveYear(y);
                   setCurrentPage(1);
                 }}
                 className="select-wrapper-responsive"
@@ -870,44 +871,19 @@ export default function StokOpname() {
               </button>
 
               <button
-                disabled={isPeriodDisabled}
+                disabled={isPeriodDisabled || isSubmitting}
                 onClick={handleSimpanDraf}
                 className="btn-secondary-outline"
                 style={{
                   ...styles.btnDraf,
-                  ...(isPeriodDisabled ? styles.btnActionDisabled : {})
+                  ...(isPeriodDisabled || isSubmitting ? styles.btnActionDisabled : {})
                 }}
               >
                 <SaveOutlinedIcon sx={{ fontSize: 18 }} />
-                <span>Simpan Draf</span>
+                <span>{isSubmitting ? 'Menyimpan...' : 'Simpan Draf'}</span>
               </button>
             </div>
           </div>
-
-          {/* Rejection Alert Banner (muncul jika periode Ditolak) */}
-          {isPeriodDitolak && (
-            <div style={styles.rejectionBanner}>
-              <div style={styles.rejectionBannerHeader}>
-                <div style={styles.rejectionBannerTitleWrapper}>
-                  <div>
-                    <h3 style={styles.rejectionBannerTitle}>
-                      Pengajuan Stok Opname Ditolak oleh Super Admin
-                    </h3>
-                  </div>
-                </div>
-              </div>
-
-              {/* Isi Catatan Super Admin */}
-              <div style={styles.rejectionNoteBox}>
-                <div style={styles.rejectionNoteLabel}>
-                  <span>Catatan Super Admin:</span>
-                </div>
-                <p style={styles.rejectionNoteText}>
-                  {currentPeriodData.catatanPenolakan || 'Mohon hitung ulang fisik modul Asasi karena ada selisih 8 modul.'}
-                </p>
-              </div>
-            </div>
-          )}
 
           {/* Table Card */}
           <div style={styles.card}>
@@ -969,16 +945,22 @@ export default function StokOpname() {
                     <th style={{ ...styles.th, width: '45px', textAlign: 'center' }}>NO</th>
                     <th style={{ ...styles.th, width: '260px', paddingLeft: '16px' }}>JUDUL MODUL</th>
                     <th style={{ ...styles.th, width: '155px' }}>JENIS</th>
-                    <th style={{ ...styles.th, width: '105px', textAlign: 'center' }}>STOK SISTEM</th>
+                    <th style={{ ...styles.th, width: '105px', textAlign: 'center' }}>STOK FISIK</th>
                     <th style={{ ...styles.th, width: '105px', textAlign: 'center' }}>INPUT FISIK</th>
                     <th style={{ ...styles.th, width: '85px', textAlign: 'center' }}>SELISIH</th>
                     <th style={{ ...styles.th, width: '190px', textAlign: 'center', paddingRight: '20px' }}>STATUS</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedData.length > 0 ? (
+                  {isLoading ? (
+                    <tr>
+                      <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
+                        Memuat data stok opname...
+                      </td>
+                    </tr>
+                  ) : paginatedData.length > 0 ? (
                     paginatedData.map((item, index) => {
-                      const rowNumber = (currentPage - 1) * itemsPerPage + index + 1;
+                      const rowNumber = (safeCurrentPage - 1) * itemsPerPage + index + 1;
                       const isInputted = item.inputFisik !== '' && item.inputFisik !== null && item.inputFisik !== undefined;
                       const inputVal = isInputted ? item.inputFisik : '';
                       // Menghitung selisih stok
@@ -1128,7 +1110,9 @@ export default function StokOpname() {
                   ) : (
                     <tr>
                       <td colSpan={8} style={{ textAlign: 'center', padding: '40px', color: '#64748b', fontSize: '14px' }}>
-                        Tidak ada modul yang cocok dengan pencarian.
+                        {searchQuery || selectedCategory !== 'Semua Jenis'
+                          ? 'Tidak ada modul yang cocok dengan pencarian.'
+                          : 'Belum ada data modul untuk periode ini.'}
                       </td>
                     </tr>
                   )}
@@ -1140,14 +1124,14 @@ export default function StokOpname() {
             <div className="pagination-responsive" style={styles.cardFooter}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
                 <div style={styles.pageInfo}>
-                  {filteredData.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} - {Math.min(currentPage * itemsPerPage, filteredData.length)} dari {filteredData.length}
+                  {filteredData.length > 0 ? (safeCurrentPage - 1) * itemsPerPage + 1 : 0} - {Math.min(safeCurrentPage * itemsPerPage, filteredData.length)} dari {filteredData.length}
                 </div>
                 <div style={styles.paginationButtons}>
                   <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={safeCurrentPage === 1}
+                    onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
                     className="btn-page-arrow"
-                    style={{ ...styles.btnPageArrow, opacity: currentPage === 1 ? 0.4 : 1 }}
+                    style={{ ...styles.btnPageArrow, opacity: safeCurrentPage === 1 ? 0.4 : 1 }}
                   >
                     &lt;
                   </button>
@@ -1155,20 +1139,20 @@ export default function StokOpname() {
                     <button
                       key={num}
                       onClick={() => setCurrentPage(num)}
-                      className={`btn-page-num ${currentPage === num ? 'active' : ''}`}
+                      className={`btn-page-num ${safeCurrentPage === num ? 'active' : ''}`}
                       style={{
                         ...styles.btnPageNum,
-                        ...(currentPage === num ? styles.btnPageNumActive : {})
+                        ...(safeCurrentPage === num ? styles.btnPageNumActive : {})
                       }}
                     >
                       {num}
                     </button>
                   ))}
                   <button
-                    disabled={currentPage === totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={safeCurrentPage === totalPages}
+                    onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
                     className="btn-page-arrow"
-                    style={{ ...styles.btnPageArrow, opacity: currentPage === totalPages ? 0.4 : 1 }}
+                    style={{ ...styles.btnPageArrow, opacity: safeCurrentPage === totalPages ? 0.4 : 1 }}
                   >
                     &gt;
                   </button>
@@ -1177,17 +1161,17 @@ export default function StokOpname() {
 
               {/* Tombol Ajukan Verifikasi */}
               <button
-                disabled={isPeriodDisetujui || isPeriodMenunggu || isFutureMonth}
+                disabled={isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting}
                 onClick={handleAjukanVerifikasi}
                 className="btn-primary-green"
                 style={{
                   ...styles.btnAjukan,
-                  ...(isPeriodDisetujui || isPeriodMenunggu || isFutureMonth ? styles.btnActionDisabled : {}),
+                  ...(isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting ? styles.btnActionDisabled : {}),
                   ...(isPeriodDitolak ? { backgroundColor: '#23573c', color: '#ffffff' } : {})
                 }}
               >
                 <SendOutlinedIcon sx={{ fontSize: 16 }} />
-                <span>Ajukan Verifikasi</span>
+                <span>{isSubmitting ? 'Mengajukan...' : 'Ajukan Verifikasi'}</span>
               </button>
             </div>
           </div>
@@ -1607,59 +1591,38 @@ const styles = {
   },
 
   rejectionBanner: {
-    backgroundColor: '#fff8f6',
-    borderRadius: '14px',
-    border: '1px solid #fed7aa',
-    borderLeft: '5px solid #dc2626',
-    padding: '16px 20px',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-    boxShadow: '0 4px 16px rgba(220, 38, 38, 0.06)'
+    padding: '14px 18px',
+    backgroundColor: '#fef2f2',
+    border: '1px solid #fecaca',
+    borderLeft: '4px solid #dc2626',
+    borderRadius: '10px'
   },
-  rejectionBannerHeader: {
+  statusBannerBase: {
+    borderRadius: '10px',
+    padding: '14px 18px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: '10px'
-  },
-  rejectionBannerTitleWrapper: {
-    display: 'flex',
-    alignItems: 'center',
     gap: '12px'
   },
-  rejectionBannerTitle: {
-    fontSize: '15px',
-    fontWeight: '700',
-    color: '#991b1b',
-    margin: 0,
-    letterSpacing: '-0.2px'
+  statusBannerApproved: {
+    backgroundColor: '#f0fdf4',
+    border: '1px solid #bbf7d0',
+    borderLeft: '4px solid #16a34a'
   },
-  rejectionNoteBox: {
-    backgroundColor: '#ffffff',
-    borderRadius: '10px',
-    padding: '12px 16px',
-    border: '1px solid #fecaca',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px'
+  statusBannerWaiting: {
+    backgroundColor: '#fffbeb',
+    border: '1px solid #fde68a',
+    borderLeft: '4px solid #d97706'
   },
-  rejectionNoteLabel: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '6px',
-    fontSize: '12px',
-    fontWeight: '700',
-    color: '#475569',
-    textTransform: 'uppercase',
-    letterSpacing: '0.5px'
+  statusBannerDraft: {
+    backgroundColor: '#f0f9ff',
+    border: '1px solid #bae6fd',
+    borderLeft: '4px solid #0284c7'
   },
-  rejectionNoteText: {
-    fontSize: '13.5px',
-    color: '#1e293b',
-    lineHeight: '1.5',
-    margin: 0,
-    fontStyle: 'normal'
+  statusBannerEmpty: {
+    backgroundColor: '#f8fafc',
+    border: '1px solid #e2e8f0',
+    borderLeft: '4px solid #94a3b8'
   }
 };
