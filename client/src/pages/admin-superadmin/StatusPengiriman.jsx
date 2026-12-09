@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest } from '../../utils/api';
 import { potongStokSaatDikirim } from '../../utils/stockManager';
 import buktiSampaiImg from '../../assets/bukti_pengiriman.jpg';
 
@@ -1021,6 +1022,7 @@ function DetailPengirimanModal({
   selectedDetail,
   setSelectedDetail,
   pengirimanList,
+  shippingLock,
   onClose,
   onSave,
   onPreviewProof
@@ -1056,8 +1058,13 @@ function DetailPengirimanModal({
     return ['Dikirim', 'Selesai'];
   }, [selectedDetail.metode, originalStatus]);
 
+  const isLockedByOpname = Boolean(shippingLock?.locked) && originalStatus === 'Perlu Dikirim';
+
   // Mengubah status
   const handleStatusChange = (newStatus) => {
+    if (isLockedByOpname && newStatus !== 'Perlu Dikirim') {
+      return;
+    }
     setSelectedDetail((prev) => {
       const today = new Date().toISOString().split('T')[0];
       const now = new Date();
@@ -1133,7 +1140,7 @@ function DetailPengirimanModal({
               </span>
               <div style={{ marginTop: '2px' }}>
                 <CustomDropdown
-                  disabled={selectedDetail.status === 'Selesai'}
+                  disabled={selectedDetail.status === 'Selesai' || isLockedByOpname}
                   value={selectedDetail.status}
                   onChange={handleStatusChange}
                   options={statusOptions}
@@ -1143,9 +1150,16 @@ function DetailPengirimanModal({
                     minHeight: '34px',
                     fontSize: '12.5px',
                     fontWeight: '700',
-                    borderRadius: '10px'
+                    borderRadius: '10px',
+                    opacity: isLockedByOpname ? 0.65 : 1,
+                    cursor: isLockedByOpname ? 'not-allowed' : 'pointer'
                   }}
                 />
+                {isLockedByOpname && (
+                  <div style={{ marginTop: '6px', fontSize: '11.5px', color: '#b45309', lineHeight: '1.4' }}>
+                    Status pengiriman tidak bisa diubah hingga stok opname disetujui.
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1324,6 +1338,30 @@ export default function StatusPengiriman() {
   // Modal State
   const [selectedDetail, setSelectedDetail] = useState(null);
   const [previewProofImg, setPreviewProofImg] = useState(null);
+  const [shippingLock, setShippingLock] = useState({
+    locked: false,
+    periode: '',
+    statusPeriode: null,
+    message: ''
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchShippingLock = async () => {
+      try {
+        const res = await apiRequest('/api/stok-opname/shipping-lock');
+        if (!isMounted) return;
+        if (res?.data) {
+          setShippingLock(res.data);
+        }
+      } catch {
+      }
+    };
+    fetchShippingLock();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Notifikasi
   const showToast = (message, type = 'success') => {
@@ -1392,6 +1430,19 @@ export default function StatusPengiriman() {
 
     // Cek jika status berubah jadi Dikirim (kurangi stok fisik & reserved)
     const prevItem = pengirimanList.find((p) => p.id === updatedDetail.id);
+    const isTryingToShip =
+      prevItem &&
+      prevItem.status === 'Perlu Dikirim' &&
+      (updatedDetail.status === 'Dikirim' || updatedDetail.status === 'Selesai');
+
+    if (shippingLock.locked && isTryingToShip) {
+      showToast(
+        shippingLock.message || 'Pengiriman ditahan hingga stok opname disetujui Super Admin.',
+        'error'
+      );
+      return;
+    }
+
     if (prevItem && prevItem.status !== 'Dikirim' && (updatedDetail.status === 'Dikirim' || (updatedDetail.status === 'Selesai' && prevItem.status === 'Perlu Dikirim'))) {
       potongStokSaatDikirim(updatedDetail.itemModul || updatedDetail.items || []);
     }
@@ -1477,6 +1528,30 @@ export default function StatusPengiriman() {
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {shippingLock.locked && (
+              <div
+                style={{
+                  backgroundColor: '#fffbeb',
+                  border: '1px solid #fcd34d',
+                  borderLeft: '4px solid #d97706',
+                  borderRadius: '12px',
+                  padding: '12px 16px',
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: '10px',
+                  color: '#92400e'
+                }}
+              >
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 20, color: '#d97706', marginTop: '1px', flexShrink: 0 }} />
+                <div style={{ fontSize: '13px', lineHeight: '1.5' }}>
+                  <strong style={{ display: 'block', marginBottom: '2px' }}>
+                    Pengiriman Modul Sedang Ditahan Sementara
+                  </strong>
+                  <span>{shippingLock.message}</span>
+                </div>
+              </div>
+            )}
+
             {/* 3 Kartu Statistik */}
             <div style={styles.statsGrid} className="stats-grid-responsive">
               {STATS_CONFIG.map((cfg) => {
@@ -1703,6 +1778,7 @@ export default function StatusPengiriman() {
           selectedDetail={selectedDetail}
           setSelectedDetail={setSelectedDetail}
           pengirimanList={pengirimanList}
+          shippingLock={shippingLock}
           onClose={() => setSelectedDetail(null)}
           onSave={handleSaveDetail}
           onPreviewProof={(imgUrl) => setPreviewProofImg(imgUrl)}
