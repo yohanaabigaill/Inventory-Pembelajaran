@@ -845,7 +845,7 @@ export default function StokOpname() {
                   setCurrentPage(1);
                 }}
                 className="select-wrapper-responsive"
-                style={{ width: '175px', flexShrink: 0 }}
+                style={{ width: '195px', flexShrink: 0 }}
                 selectStyle={styles.customSelect}
               />
             </div>
@@ -1025,6 +1025,11 @@ export default function StokOpname() {
                           {/* JUDUL MODUL */}
                           <td style={{ ...styles.td, paddingLeft: '16px' }}>
                             <div style={styles.moduleNameMain} className="stok-opname-module-name">{item.nama}</div>
+                            {isInputted && numericFisik < Number(item.stokReserved || 0) && (
+                              <div style={{ fontSize: '11.5px', color: '#b45309', fontWeight: '600', marginTop: '3px', whiteSpace: 'normal', lineHeight: '1.35' }}>
+                                Stok fisik ({numericFisik}) lebih kecil dari stok dipesan ({item.stokReserved}).
+                              </div>
+                            )}
                           </td>
 
                           {/* JENIS */}
