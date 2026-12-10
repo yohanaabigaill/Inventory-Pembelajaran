@@ -2,8 +2,11 @@ import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
 
-const MODUL_UPLOAD_DIR = path.resolve('uploads/modul');
-const MAX_COVER_SIZE_BYTES = 2 * 1024 * 1024;
+const UPLOAD_DIRS = {
+  modul: path.resolve('uploads/modul'),
+  profile: path.resolve('uploads/profile'),
+};
+const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/jpg']);
 
 const ensureUploadDir = (dirPath) => {
@@ -11,23 +14,6 @@ const ensureUploadDir = (dirPath) => {
     fs.mkdirSync(dirPath, { recursive: true });
   }
 };
-
-const modulStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    try {
-      ensureUploadDir(MODUL_UPLOAD_DIR);
-      cb(null, MODUL_UPLOAD_DIR);
-    } catch (err) {
-      cb(err);
-    }
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const safeExt = ['.jpg', '.jpeg', '.png'].includes(ext) ? ext : '.jpg';
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
-    cb(null, `modul-${uniqueSuffix}${safeExt}`);
-  },
-});
 
 const imageFileFilter = (req, file, cb) => {
   if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
@@ -38,47 +24,90 @@ const imageFileFilter = (req, file, cb) => {
   return cb(null, true);
 };
 
-const modulUploader = multer({
-  storage: modulStorage,
-  fileFilter: imageFileFilter,
-  limits: { fileSize: MAX_COVER_SIZE_BYTES },
-}).single('cover');
-
-// Upload foto modul
-export const uploadModulCover = (req, res, next) => {
-  modulUploader(req, res, (err) => {
-    if (!err) return next();
-
-    if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({
-        status: 'error',
-        field: 'cover',
-        message: 'Ukuran foto maksimal 2MB',
-      });
-    }
-
-    if (err.code === 'INVALID_FILE_TYPE') {
-      return res.status(400).json({
-        status: 'error',
-        field: 'cover',
-        message: err.message,
-      });
-    }
-
-    console.error('Upload cover modul error:', err);
-    return res.status(400).json({
-      status: 'error',
-      field: 'cover',
-      message: 'Gagal mengunggah foto modul.',
-    });
+// Buat middleware upload gambar berdasarkan folder, prefix nama file, dan nama field
+const createImageUploadMiddleware = ({ uploadDir, prefix, fieldName, errorMessage }) => {
+  const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+      try {
+        ensureUploadDir(uploadDir);
+        cb(null, uploadDir);
+      } catch (err) {
+        cb(err);
+      }
+    },
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
+      const safeExt = ['.jpg', '.jpeg', '.png'].includes(ext) ? ext : '.jpg';
+      const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+      cb(null, `${prefix}-${uniqueSuffix}${safeExt}`);
+    },
   });
+
+  const uploader = multer({
+    storage,
+    fileFilter: imageFileFilter,
+    limits: { fileSize: MAX_IMAGE_SIZE_BYTES },
+  }).single(fieldName);
+
+  return (req, res, next) => {
+    uploader(req, res, (err) => {
+      if (!err) return next();
+
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          status: 'error',
+          field: fieldName,
+          message: 'Ukuran foto maksimal 2MB',
+        });
+      }
+
+      if (err.code === 'INVALID_FILE_TYPE') {
+        return res.status(400).json({
+          status: 'error',
+          field: fieldName,
+          message: err.message,
+        });
+      }
+
+      console.error(`${errorMessage}:`, err);
+      return res.status(400).json({
+        status: 'error',
+        field: fieldName,
+        message: errorMessage,
+      });
+    });
+  };
 };
 
-export const removeLocalUploadFile = (coverPath) => {
-  if (!coverPath || typeof coverPath !== 'string') return;
-  if (!coverPath.startsWith('/uploads/modul/')) return;
+// Upload foto modul
+export const uploadModulCover = createImageUploadMiddleware({
+  uploadDir: UPLOAD_DIRS.modul,
+  prefix: 'modul',
+  fieldName: 'cover',
+  errorMessage: 'Gagal mengunggah foto modul.',
+});
 
-  const fileName = path.basename(coverPath);
-  const fullPath = path.join(MODUL_UPLOAD_DIR, fileName);
+// Upload foto profil pengguna
+export const uploadProfilePhoto = createImageUploadMiddleware({
+  uploadDir: UPLOAD_DIRS.profile,
+  prefix: 'profile',
+  fieldName: 'foto',
+  errorMessage: 'Gagal mengunggah foto profil.',
+});
+
+// Hapus file upload lokal dari folder modul atau profil
+export const removeLocalUploadFile = (filePath) => {
+  if (!filePath || typeof filePath !== 'string') return;
+
+  let targetDir = null;
+  if (filePath.startsWith('/uploads/modul/')) {
+    targetDir = UPLOAD_DIRS.modul;
+  } else if (filePath.startsWith('/uploads/profile/')) {
+    targetDir = UPLOAD_DIRS.profile;
+  }
+  if (!targetDir) return;
+
+  const fileName = path.basename(filePath);
+  const fullPath = path.join(targetDir, fileName);
   fs.promises.unlink(fullPath).catch(() => {});
 };

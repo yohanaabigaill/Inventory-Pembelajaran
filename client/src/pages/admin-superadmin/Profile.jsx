@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
@@ -13,53 +14,99 @@ import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined';
 import PhoneOutlinedIcon from '@mui/icons-material/PhoneOutlined';
+import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 
 export default function Profile() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   // Ambil role yang sedang aktif
   const location = useLocation();
   const passedRole = location.state?.role;
   const storedRole = localStorage.getItem('user_role') || localStorage.getItem('role');
-  const savedRole = storedRole || passedRole || 'admin';
+  const [activeRole, setActiveRole] = useState(storedRole || passedRole || 'admin');
 
   // Validasi role untuk menentukan tampilan profil
-  const isSuperAdmin = savedRole === 'super_admin' || savedRole === 'SUPER ADMIN' || savedRole === 'superadmin';
-  const isSantri = savedRole === 'santri' || savedRole === 'SANTRI';
+  const isSuperAdmin = activeRole === 'super_admin' || activeRole === 'SUPER ADMIN' || activeRole === 'superadmin';
+  const isSantri = activeRole === 'santri' || activeRole === 'SANTRI';
 
   // Role, Inisial Icon, Email & Nama
   const storedEmail = localStorage.getItem('user_email');
   const storedName = localStorage.getItem('user_name');
   const storedPhone = localStorage.getItem('user_phone');
   const roleDisplay = isSuperAdmin ? 'Super Admin' : isSantri ? 'Santri' : 'Admin';
-  const avatarText = isSuperAdmin ? 'SA' : isSantri ? 'RI' : 'AD';
   const defaultEmail = storedEmail || (isSuperAdmin ? 'superadmin@gmail.com' : isSantri ? 'ririn@gmail.com' : 'admin@gmail.com');
-  const defaultName = storedName || (isSantri ? 'Ririn' : '');
-  const defaultPhone = storedPhone || (isSantri ? '081234567890' : '');
+  const defaultName = storedName || '';
+  const defaultPhone = storedPhone || '';
 
   // Data profil
   const [profileName, setProfileName] = useState(defaultName);
   const [profilePhone, setProfilePhone] = useState(defaultPhone);
+  const [profileAddress, setProfileAddress] = useState('');
   const [profileEmail, setProfileEmail] = useState(defaultEmail);
   const [profilePhoto, setProfilePhoto] = useState(null);
+
+  const avatarText = isSuperAdmin
+    ? 'SA'
+    : isSantri
+    ? (profileName ? profileName.trim().slice(0, 2).toUpperCase() : 'SN')
+    : 'AD';
 
   // Form Edit
   const [editName, setEditName] = useState(defaultName);
   const [editPhone, setEditPhone] = useState(defaultPhone);
+  const [editAddress, setEditAddress] = useState('');
   const [editPhoto, setEditPhoto] = useState(null);
+  const [editPhotoFile, setEditPhotoFile] = useState(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
   const fileInputRef = useRef(null);
 
   // Sinkronisasi saat role berganti
   useEffect(() => {
-    setProfileName(defaultName);
-    setProfilePhone(defaultPhone);
-    setProfileEmail(defaultEmail);
-    setProfilePhoto(null);
-    setEditName(defaultName);
-    setEditPhone(defaultPhone);
-    setEditPhoto(null);
-  }, [defaultName, defaultPhone, defaultEmail]);
+    let isMounted = true;
+    const fetchProfile = async () => {
+      try {
+        const res = await apiRequest('/api/profile');
+        if (!isMounted || !res?.user) return;
+
+        const user = res.user;
+        const nextRole = user.role || activeRole;
+        const nextEmail = user.email || defaultEmail;
+        const nextName = user.nama || '';
+        const nextPhone = user.no_hp || '';
+        const nextAddress = user.alamat || '';
+        const nextPhoto = user.foto || null;
+
+        setActiveRole(nextRole);
+        setProfileEmail(nextEmail);
+        setProfileName(nextName);
+        setProfilePhone(nextPhone);
+        setProfileAddress(nextAddress);
+        setProfilePhoto(nextPhoto);
+
+        setEditName(nextName);
+        setEditPhone(nextPhone);
+        setEditAddress(nextAddress);
+        setEditPhoto(nextPhoto);
+        setEditPhotoFile(null);
+        setRemovePhoto(false);
+
+        localStorage.setItem('user_role', nextRole);
+        localStorage.setItem('user_email', nextEmail);
+        localStorage.setItem('user_name', nextName);
+        localStorage.setItem('user_phone', nextPhone);
+      } catch (err) {
+        if (!isMounted) return;
+        showToast(err.message || 'Gagal memuat data profil.', 'error');
+      }
+    };
+
+    fetchProfile();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Checkbox Ubah Kata Sandi
   const [changePassword, setChangePassword] = useState(false);
@@ -101,8 +148,11 @@ export default function Profile() {
   // Masuk ke mode edit
   const handleOpenEdit = () => {
     setEditPhoto(profilePhoto);
+    setEditPhotoFile(null);
+    setRemovePhoto(false);
     setEditName(profileName);
     setEditPhone(profilePhone);
+    setEditAddress(profileAddress);
     setChangePassword(false);
     setPasswordData({ newPassword: '', confirmPassword: '' });
     setErrors({});
@@ -112,8 +162,11 @@ export default function Profile() {
   // Batal dari mode edit
   const handleCancel = () => {
     setEditPhoto(profilePhoto);
+    setEditPhotoFile(null);
+    setRemovePhoto(false);
     setEditName(profileName);
     setEditPhone(profilePhone);
+    setEditAddress(profileAddress);
     setChangePassword(false);
     setPasswordData({ newPassword: '', confirmPassword: '' });
     setErrors({});
@@ -161,6 +214,9 @@ export default function Profile() {
       return updated;
     });
 
+    setEditPhotoFile(file);
+    setRemovePhoto(false);
+
     const reader = new FileReader();
     reader.onload = (event) => {
       setEditPhoto(event.target.result);
@@ -177,8 +233,9 @@ export default function Profile() {
     }
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    if (isSaving) return;
     const newErrors = {};
 
     // Validasi Nama Lengkap & No. WA
@@ -209,12 +266,13 @@ export default function Profile() {
     }
 
     // Cek apakah ada perubahan
-    const isPhotoChanged = editPhoto !== profilePhoto;
+    const isPhotoChanged = Boolean(editPhotoFile) || (removePhoto && Boolean(profilePhoto));
     const isNameChanged = isSantri && editName.trim() !== profileName;
     const isPhoneChanged = isSantri && editPhone.trim() !== profilePhone;
+    const isAddressChanged = isSantri && editAddress.trim() !== profileAddress;
     const isPassChanged = changePassword;
 
-    if (!isPhotoChanged && !isNameChanged && !isPhoneChanged && !isPassChanged) {
+    if (!isPhotoChanged && !isNameChanged && !isPhoneChanged && !isAddressChanged && !isPassChanged) {
       showToast('Tidak ada data yang diubah', 'info');
       setIsEditing(false);
       return;
@@ -225,18 +283,67 @@ export default function Profile() {
       return;
     }
 
-    // Simpan Data Profil
-    if (isSantri) {
-      setProfileName(editName.trim());
-      setProfilePhone(editPhone.trim());
-    }
-    setProfilePhoto(editPhoto);
+    setIsSaving(true);
+    try {
+      const formData = new FormData();
+      if (isSantri) {
+        formData.append('nama', editName.trim());
+        formData.append('no_hp', editPhone.trim());
+        formData.append('alamat', editAddress.trim());
+      }
+      if (editPhotoFile) {
+        formData.append('foto', editPhotoFile);
+      } else if (removePhoto) {
+        formData.append('removePhoto', 'true');
+      }
+      if (changePassword) {
+        formData.append('changePassword', 'true');
+        formData.append('newPassword', passwordData.newPassword);
+        formData.append('confirmPassword', passwordData.confirmPassword);
+      }
 
-    setErrors({});
-    setPasswordData({ newPassword: '', confirmPassword: '' });
-    setChangePassword(false);
-    setIsEditing(false);
-    showToast('Profil berhasil diperbarui!', 'success');
+      const res = await apiRequest('/api/profile', {
+        method: 'PUT',
+        body: formData,
+      });
+
+      const updatedUser = res?.user;
+      if (updatedUser) {
+        const nextName = updatedUser.nama || '';
+        const nextPhone = updatedUser.no_hp || '';
+        const nextAddress = updatedUser.alamat || '';
+        const nextPhoto = updatedUser.foto || null;
+        setProfileName(nextName);
+        setProfilePhone(nextPhone);
+        setProfileAddress(nextAddress);
+        setProfilePhoto(nextPhoto);
+        setEditName(nextName);
+        setEditPhone(nextPhone);
+        setEditAddress(nextAddress);
+        setEditPhoto(nextPhoto);
+
+        localStorage.setItem('user_name', nextName);
+        localStorage.setItem('user_phone', nextPhone);
+      }
+
+      setEditPhotoFile(null);
+      setRemovePhoto(false);
+      setErrors({});
+      setPasswordData({ newPassword: '', confirmPassword: '' });
+      setChangePassword(false);
+      setIsEditing(false);
+      showToast(res?.message || 'Profil berhasil diperbarui!', 'success');
+    } catch (err) {
+      if (err?.field) {
+        setErrors((prev) => ({
+          ...prev,
+          [err.field === 'foto' ? 'photo' : err.field]: err.message,
+        }));
+      }
+      showToast(err.message || 'Gagal memperbarui profil.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -364,7 +471,22 @@ export default function Profile() {
                     <div className="profile-data-row" style={styles.dataRow}>
                       <span className="profile-data-label" style={styles.dataLabel}>No. WA</span>
                       <div className="profile-data-box" style={styles.dataBox}>
-                        <span className="profile-data-value" style={styles.dataValue}>{profilePhone}</span>
+                        <span className="profile-data-value" style={styles.dataValue}>{profilePhone || '-'}</span>
+                      </div>
+                    </div>
+
+                    <div className="profile-data-row" style={styles.dataRow}>
+                      <span className="profile-data-label" style={styles.dataLabel}>Alamat</span>
+                      <div
+                        className="profile-data-box"
+                        style={{ ...styles.dataBox, minHeight: '44px', height: 'auto', paddingTop: '10px', paddingBottom: '10px' }}
+                      >
+                        <span
+                          className="profile-data-value"
+                          style={{ ...styles.dataValue, whiteSpace: 'pre-wrap', lineHeight: '1.5' }}
+                        >
+                          {profileAddress || '-'}
+                        </span>
                       </div>
                     </div>
                   </>
@@ -469,6 +591,8 @@ export default function Profile() {
                           type="button"
                           onClick={() => {
                             setEditPhoto(null);
+                            setEditPhotoFile(null);
+                            setRemovePhoto(true);
                             setErrors((prev) => {
                               const updated = { ...prev };
                               delete updated.photo;
@@ -587,6 +711,38 @@ export default function Profile() {
                         {errors.noHp && (
                           <span style={styles.errorText}>{errors.noHp}</span>
                         )}
+                      </div>
+
+                      {/* Input Alamat */}
+                      <div style={styles.formGroup}>
+                        <label style={styles.label}>Alamat</label>
+                        <div style={styles.inputWrapper}>
+                          <LocationOnOutlinedIcon
+                            sx={{
+                              ...styles.inputIcon,
+                              top: '14px',
+                              transform: 'none',
+                              color: '#23573c'
+                            }}
+                          />
+                          <textarea
+                            id="input-edit-alamat"
+                            rows={3}
+                            value={editAddress}
+                            onChange={(e) => setEditAddress(e.target.value)}
+                            style={{
+                              ...styles.inputField,
+                              minHeight: '84px',
+                              paddingTop: '12px',
+                              paddingBottom: '12px',
+                              resize: 'vertical',
+                              fontFamily: 'inherit',
+                              lineHeight: '1.5',
+                              borderColor: '#23573c'
+                            }}
+                            placeholder="Masukkan alamat lengkap"
+                          />
+                        </div>
                       </div>
                     </>
                   )}
@@ -733,10 +889,15 @@ export default function Profile() {
                     </button>
                     <button
                       type="submit"
+                      disabled={isSaving}
                       className="btn-primary-green"
-                      style={styles.btnPrimary}
+                      style={{
+                        ...styles.btnPrimary,
+                        opacity: isSaving ? 0.7 : 1,
+                        cursor: isSaving ? 'not-allowed' : 'pointer'
+                      }}
                     >
-                      Simpan
+                      {isSaving ? 'Menyimpan...' : 'Simpan'}
                     </button>
                   </div>
                 </form>
