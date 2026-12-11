@@ -1,17 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { addOrderItemsToKeranjang } from '../../utils/api';
+import { apiRequest, addOrderItemsToKeranjang } from '../../utils/api';
 import {
-  lepasCadanganStok,
-  getSessionOrders,
-  setSessionOrders,
-  addSessionOrder,
-  syncExpiredOrders,
   formatSisaWaktuBayar,
   isTransferBankOrder,
-  INITIAL_DEMO_PESANAN
+  isOrderExpired
 } from '../../utils/stockManager';
 
 // Icons
@@ -24,9 +19,6 @@ import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CloseOutlinedIcon from '@mui/icons-material/CloseOutlined';
-
-// Covers
-import coverAsasi from '../../assets/asasi.jpg';
 
 // Opsi filter
 const STATUS_BAYAR_OPTIONS = [
@@ -225,44 +217,12 @@ export default function PesananSaya() {
     sessionStorage.setItem('pesanan_filter_kirim', statusKirimFilter);
     sessionStorage.setItem('pesanan_filter_search', searchQuery);
   }, [statusBayarFilter, statusKirimFilter, searchQuery]);
-  const [orders, setOrders] = useState(() => {
-    if (location.state?.newOrder) {
-      return addSessionOrder(location.state.newOrder, INITIAL_DEMO_PESANAN);
-    }
-    return getSessionOrders(INITIAL_DEMO_PESANAN);
-  });
-
-  // Sinkronisasi pesanan saat ada pembaruan sesi
-  useEffect(() => {
-    const handleSyncOrders = () => {
-      setOrders(getSessionOrders(INITIAL_DEMO_PESANAN));
-    };
-    window.addEventListener('inventory_orders_updated', handleSyncOrders);
-    return () => window.removeEventListener('inventory_orders_updated', handleSyncOrders);
-  }, []);
-
-  // Cek otomatis status Kedaluwarsa (batas 1 x 24 jam Transfer Bank)
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const checkExpiry = () => {
-      const currentNow = Date.now();
-      setNowMs(currentNow);
-      setOrders((prev) => {
-        const { orders: synced, hasChanged } = syncExpiredOrders(prev, currentNow);
-        if (hasChanged) {
-          setSessionOrders(synced);
-          return synced;
-        }
-        return prev;
-      });
-    };
-
-    checkExpiry();
-    const interval = setInterval(checkExpiry, 30000);
-    return () => clearInterval(interval);
-  }, []);
-
+  const [orders, setOrders] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [cancellingOrder, setCancellingOrder] = useState(null);
+  const [isCancellingSubmit, setIsCancellingSubmit] = useState(false);
+  const [failedCovers, setFailedCovers] = useState({});
 
   // Toast
   const [notification, setNotification] = useState(null);
@@ -276,29 +236,59 @@ export default function PesananSaya() {
     }, 3500);
   };
 
-  // Batalkan pesanan
-  const handleConfirmBatalPesanan = (orderToCancel) => {
-    if (!orderToCancel) return;
-    const targetId = orderToCancel.id;
-    // Kembalikan cadangan stok jika pesanan dibatalkan
-    lepasCadanganStok(orderToCancel.items || []);
-    const updatedOrders = orders.map((ord) => {
-      if (ord.id === targetId) {
-        return {
-          ...ord,
-          status: 'Dibatalkan',
-          statusPembayaran: 'Dibatalkan',
-          statusColor: '#64748b',
-          statusBg: '#f1f5f9'
-        };
-      }
-      return ord;
-    });
+  const fetchOrders = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError('');
+    try {
+      const res = await apiRequest('/api/pesanan');
+      setOrders(Array.isArray(res?.data) ? res.data : []);
+    } catch (err) {
+      setFetchError(err.message || 'Gagal memuat daftar pesanan.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-    setOrders(updatedOrders);
-    setSessionOrders(updatedOrders);
-    setCancellingOrder(null);
-    showToast('Pesanan berhasil dibatalkan', 'success');
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  // Update hitung mundur & sinkronkan ke server jika ada pesanan Transfer Bank yang baru kedaluwarsa
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const expirySyncingRef = useRef(false);
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const currentNow = Date.now();
+      setNowMs(currentNow);
+      if (!expirySyncingRef.current && orders.some((o) => isOrderExpired(o, currentNow))) {
+        expirySyncingRef.current = true;
+        fetchOrders().finally(() => {
+          expirySyncingRef.current = false;
+        });
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [orders, fetchOrders]);
+
+  // Batalkan pesanan
+  const handleConfirmBatalPesanan = async (orderToCancel) => {
+    if (!orderToCancel || isCancellingSubmit) return;
+    setIsCancellingSubmit(true);
+    try {
+      const res = await apiRequest(`/api/pesanan/${orderToCancel.id}/batal`, {
+        method: 'PATCH',
+      });
+      const updated = res?.data;
+      if (updated) {
+        setOrders((prev) => prev.map((ord) => (ord.id === orderToCancel.id ? updated : ord)));
+      }
+      setCancellingOrder(null);
+      showToast(res?.message || 'Pesanan berhasil dibatalkan', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal membatalkan pesanan.', 'error');
+    } finally {
+      setIsCancellingSubmit(false);
+    }
   };
 
   // Kunci scroll background saat modal konfirmasi batal terbuka
@@ -653,7 +643,27 @@ export default function PesananSaya() {
 
           {/* Daftar Pesanan */}
           <div style={styles.ordersList}>
-            {filteredOrders.length === 0 ? (
+            {isLoading ? (
+              <div style={styles.emptyState}>
+                <p style={{ ...styles.emptyText, fontWeight: '600' }}>Memuat daftar pesanan...</p>
+              </div>
+            ) : fetchError ? (
+              <div style={styles.emptyState}>
+                <div style={{ ...styles.emptyIconWrap, backgroundColor: '#fef2f2' }}>
+                  <ErrorOutlineOutlinedIcon sx={{ fontSize: 44, color: '#dc2626' }} />
+                </div>
+                <h3 style={{ ...styles.emptyTitle, color: '#dc2626' }}>Gagal Memuat Pesanan</h3>
+                <p style={styles.emptyText}>{fetchError}</p>
+                <button
+                  type="button"
+                  onClick={fetchOrders}
+                  className="btn-primary-green"
+                  style={styles.btnExplore}
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : filteredOrders.length === 0 ? (
               <div style={styles.emptyState}>
                 <div style={styles.emptyIconWrap}>
                   <ShoppingBagOutlinedIcon sx={{ fontSize: 44, color: '#94a3b8' }} />
@@ -722,6 +732,11 @@ export default function PesananSaya() {
                             Pre-Order
                           </span>
                         )}
+                        {order.has_kurang_stok && (
+                          <span style={{ fontSize: '10.5px', fontWeight: '700', color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '2px 7px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                            Menunggu Restock
+                          </span>
+                        )}
                         <div
                           className="pesanan-status-badge"
                           style={{
@@ -738,13 +753,23 @@ export default function PesananSaya() {
 
                     {/* Daftar item */}
                     <div className="pesanan-order-items" style={styles.orderItemsList}>
-                      {order.items.map((item, idx) => (
+                      {order.items.map((item, idx) => {
+                        const coverKey = `${order.id}-${item.id || idx}`;
+                        const showCover = Boolean(item.cover) && !failedCovers[coverKey];
+                        return (
                         <div key={idx} className="pesanan-order-item-row" style={styles.orderItemCardRow}>
-                          <img
-                            src={item.cover || coverAsasi}
-                            alt={item.nama}
-                            style={styles.orderItemCardThumb}
-                          />
+                          {showCover ? (
+                            <img
+                              src={item.cover}
+                              alt={item.nama}
+                              style={styles.orderItemCardThumb}
+                              onError={() =>
+                                setFailedCovers((prev) => ({ ...prev, [coverKey]: true }))
+                              }
+                            />
+                          ) : (
+                            <div style={styles.orderItemCardThumbFallback}>Belum ada foto</div>
+                          )}
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={styles.orderItemCardTitle}>{item.nama}</div>
                             <div style={styles.orderItemCardSub}>
@@ -755,7 +780,8 @@ export default function PesananSaya() {
                             {formatRupiah(item.hargaJual * item.qty)}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {/* Footer Card */}
@@ -893,6 +919,7 @@ export default function PesananSaya() {
             <div style={styles.simpleModalFooter}>
               <button
                 type="button"
+                disabled={isCancellingSubmit}
                 onClick={() => setCancellingOrder(null)}
                 className="btn-secondary-outline"
                 style={styles.btnBatalModal}
@@ -901,11 +928,12 @@ export default function PesananSaya() {
               </button>
               <button
                 type="button"
+                disabled={isCancellingSubmit}
                 onClick={() => handleConfirmBatalPesanan(cancellingOrder)}
                 className="btn-danger-red"
                 style={styles.btnConfirmBatal}
               >
-                Ya, Batalkan
+                {isCancellingSubmit ? 'Membatalkan...' : 'Ya, Batalkan'}
               </button>
             </div>
           </div>
@@ -1090,6 +1118,23 @@ const styles = {
     objectFit: 'cover',
     boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
     border: '1px solid #e2e8f0',
+    flexShrink: 0
+  },
+  orderItemCardThumbFallback: {
+    width: '46px',
+    height: '64px',
+    borderRadius: '6px',
+    backgroundColor: '#f1f5f9',
+    border: '1px solid #e2e8f0',
+    color: '#64748b',
+    fontSize: '9px',
+    fontWeight: '600',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    padding: '3px',
+    boxSizing: 'border-box',
     flexShrink: 0
   },
   orderItemCardTitle: {

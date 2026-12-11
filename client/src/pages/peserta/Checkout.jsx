@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { cadangkanStokPesanan, addSessionOrder, INITIAL_DEMO_PESANAN, PAYMENT_DEADLINE_MS } from '../../utils/stockManager';
+import { apiRequest, getAuthItem } from '../../utils/api';
 
 // Icons
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
@@ -64,22 +64,25 @@ export default function Checkout() {
       ? location.state.canEditQty
       : (sessionStorage.getItem('inventory_checkout_can_edit') === 'true' || fromSource === 'katalog');
 
-  // Data Pembeli & Pengiriman
+  // Data Pembeli & Pengiriman (diisi otomatis dari profil santri yang login)
   const [recipientData, setRecipientData] = useState({
-    nama: 'Ahmad Fauzi',
-    noHp: '081234567890',
-    alamat: 'Jl. Melati No. 45, RT 02/RW 05, Pekanbaru',
+    nama: getAuthItem('user_name') || '',
+    noHp: String(getAuthItem('user_phone') || '').replace(/[^0-9]/g, '').slice(0, 13),
+    alamat: '',
     catatan: ''
   });
+  const hasEditedRecipientRef = useRef(false);
 
   // Metode Pengiriman & Pembayaran
   const [metodePengiriman, setMetodePengiriman] = useState('Via Kurir');
-  const [namaUstazah, setNamaUstazah] = useState('Ustazah Fatimah Azzahra');
+  const [namaUstazah, setNamaUstazah] = useState('');
   const [metodeBayar, setMetodeBayar] = useState('Transfer Bank');
   const [bankTujuan] = useState('BSI');
   const [buktiTransfer, setBuktiTransfer] = useState(null);
+  const [buktiTransferFile, setBuktiTransferFile] = useState(null);
   const [copiedBank, setCopiedBank] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
+  const [failedCovers, setFailedCovers] = useState({});
 
   const namaInputRef = useRef(null);
   const noHpInputRef = useRef(null);
@@ -106,7 +109,79 @@ export default function Checkout() {
   };
 
   useEffect(() => {
+    let isMounted = true;
+
+    const loadCheckoutContext = async () => {
+      try {
+        const [profileRes, modulRes] = await Promise.all([
+          apiRequest('/api/profile').catch(() => null),
+          apiRequest('/api/modul').catch(() => null),
+        ]);
+        if (!isMounted) return;
+
+        if (profileRes?.user && !hasEditedRecipientRef.current) {
+          const u = profileRes.user;
+          const normalizedPhone = String(u.no_hp || '').replace(/[^0-9]/g, '').slice(0, 13);
+          setRecipientData((prev) => ({
+            ...prev,
+            nama: prev.nama || u.nama || '',
+            noHp: prev.noHp || normalizedPhone,
+            alamat: prev.alamat || u.alamat || '',
+          }));
+        }
+
+        if (Array.isArray(modulRes?.data)) {
+          const modulMap = new Map(modulRes.data.map((m) => [Number(m.id), m]));
+          let hasRemovedMissing = false;
+          setCheckoutItems((prev) => {
+            const nextList = [];
+            for (const it of prev) {
+              const live = modulMap.get(Number(it.id));
+              if (!live) {
+                hasRemovedMissing = true;
+                continue;
+              }
+              const stokTersedia = Number(
+                live.stokTersedia ?? Math.max(0, Number(live.stokFisik ?? 0) - Number(live.stokReserved ?? 0))
+              );
+              const isPo = stokTersedia === 0;
+              const maxQty = isPo ? 100 : stokTersedia;
+              const nextQty = Math.max(1, Math.min(Number(it.qty) || 1, maxQty));
+              nextList.push({
+                ...it,
+                nama: live.nama || live.judul_modul || it.nama,
+                kategori: live.kategori || live.nama_jenis || it.kategori,
+                hargaJual: Number(live.hargaJual ?? live.harga_jual ?? it.hargaJual ?? 0),
+                cover: live.cover || it.cover,
+                stok: stokTersedia,
+                isPo,
+                qty: nextQty,
+              });
+            }
+            if (nextList.length === 0) {
+              try {
+                sessionStorage.removeItem('inventory_checkout_items');
+              } catch {
+              }
+            }
+            if (hasRemovedMissing) {
+              queueMicrotask(() => {
+                if (isMounted) {
+                  showToast('Sebagian modul sudah tidak tersedia di katalog dan dihapus dari daftar pesanan.', 'error');
+                }
+              });
+            }
+            return nextList;
+          });
+        }
+      } catch {
+      }
+    };
+
+    loadCheckoutContext();
+
     return () => {
+      isMounted = false;
       if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
       if (redirectTimeoutRef.current) clearTimeout(redirectTimeoutRef.current);
     };
@@ -126,7 +201,7 @@ export default function Checkout() {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg', 'image/webp'];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg'];
     if (!allowedTypes.includes(file.type)) {
       showToast('Format file harus berupa JPG, JPEG, atau PNG', 'error');
       e.target.value = '';
@@ -142,6 +217,7 @@ export default function Checkout() {
     const reader = new FileReader();
     reader.onload = () => {
       setBuktiTransfer(reader.result);
+      setBuktiTransferFile(file);
       showToast('Bukti transfer berhasil diunggah', 'success');
     };
     reader.readAsDataURL(file);
@@ -150,6 +226,7 @@ export default function Checkout() {
 
   const handleHapusBukti = () => {
     setBuktiTransfer(null);
+    setBuktiTransferFile(null);
     showToast('Bukti transfer berhasil dihapus', 'success');
   };
 
@@ -219,7 +296,7 @@ export default function Checkout() {
   );
 
   // Buat Pesanan
-  const handleConfirmOrder = () => {
+  const handleConfirmOrder = async () => {
     if (isSubmitting) return;
 
     if (checkoutItems.length === 0) {
@@ -271,100 +348,54 @@ export default function Checkout() {
     setFormErrors({});
     setIsSubmitting(true);
 
-    const finalItems = checkoutItems.map((it) => ({
-      id: it.id,
-      nama: it.nama,
-      kategori: it.kategori,
-      hargaJual: it.hargaJual,
-      qty: Number(it.qty) || 1,
-      cover: it.cover,
-      isPo: !!it.isPo || (it.stok !== undefined && it.stok <= 0)
-    }));
-
-    const nowMs = Date.now();
-    const isTfWithoutProof = metodeBayar === 'Transfer Bank' && !buktiTransfer;
-    const initialStatus = isTfWithoutProof ? 'Belum Bayar' : 'Menunggu Verifikasi';
-    const statusColor = isTfWithoutProof ? '#2563eb' : '#d97706';
-    const statusBg = isTfWithoutProof ? '#dbeafe' : '#fef3c7';
-
-    const hasPoItem = finalItems.some((it) => it.isPo);
-
-    const formattedTanggal = `${new Date(nowMs).toLocaleDateString('id-ID')} ${new Date(nowMs).toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit'
-    })}`;
-
-    const newOrder = {
-      tipePesanan: hasPoItem ? 'Pre-Order' : 'Ready Stock',
-      hasPoItem: hasPoItem,
-      estimasiKirim: hasPoItem ? '7-14 Hari Kerja (Pre-Order)' : '1-3 Hari Kerja',
-      id: `ORD-${nowMs.toString().slice(-8)}`,
-      tanggal: formattedTanggal,
-      batasPembayaran: metodeBayar === 'Transfer Bank' ? new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString() : null,
-      status: initialStatus,
-      statusPembayaran: initialStatus,
-      statusColor: statusColor,
-      statusBg: statusBg,
-      namaPenerima: (recipientData.nama || 'Ahmad Fauzi').toUpperCase(),
-      noHp: recipientData.noHp || '081234567890',
-      metodePengiriman: metodePengiriman,
-      alamat:
-        metodePengiriman === 'Via Kurir'
-          ? (recipientData.alamat || 'Jl. Melati No. 45, RT 02/RW 05, Pekanbaru')
-          : (metodePengiriman === 'Ambil di RSQ Pusat'
-            ? 'Kantor Pusat RSQ - Tiban Bukit Asri B no.20 RT 1 RW X, Kel. Tiban Baru, Kec. Sekupang, 29424'
-            : `Titip ke ${namaUstazah || 'Ustazah Pembimbing'}`),
-      ustazahNama: metodePengiriman === 'Titip ke Ustazah' ? (namaUstazah || 'Ustazah Fatimah Azzahra') : '',
-      metodeBayar: metodeBayar,
-      bankTujuan: metodeBayar === 'Transfer Bank' ? bankTujuan : '',
-      buktiTf: buktiTransfer || null,
-      buktiTfList: buktiTransfer
-        ? [
-            {
-              id: `proof-${nowMs}`,
-              url: buktiTransfer,
-              uploadedAt: formattedTanggal,
-              status: 'Menunggu Verifikasi',
-              catatan: ''
-            }
-          ]
-        : [],
-      catatan: recipientData.catatan || '',
-      biayaKirim: biayaKirim,
-      subtotalModul: subtotalModul,
-      items: finalItems,
-      totalHarga: totalPembayaran
-    };
-
-    // Cadangkan stok ready saat pesanan dibuat (tercatat sebagai dipesan)
-    cadangkanStokPesanan(finalItems);
-
-    // Simpan pesanan ke session memory agar tahan navigasi
-    addSessionOrder(newOrder, INITIAL_DEMO_PESANAN);
-
-    // Bersihkan cart di localStorage jika pesanan berasal dari keranjang
     try {
-      const savedCart = localStorage.getItem('inventory_rsq_cart');
-      if (savedCart) {
-        const parsed = JSON.parse(savedCart);
-        const orderedIds = new Set(finalItems.map((it) => it.id));
-        const updatedCart = parsed.filter((item) => !orderedIds.has(item.id));
-        localStorage.setItem('inventory_rsq_cart', JSON.stringify(updatedCart));
+      const payloadItems = checkoutItems.map((it) => ({
+        modul_id: it.id,
+        jumlah: Math.max(1, Number(it.qty) || 1),
+      }));
+
+      const formData = new FormData();
+      formData.append('nama_penerima', recipientData.nama.trim());
+      formData.append('no_hp_penerima', recipientData.noHp.trim());
+      formData.append('metode_pengiriman', metodePengiriman);
+      formData.append('metode_pembayaran', metodeBayar);
+      formData.append('from', fromSource);
+      if (metodePengiriman === 'Via Kurir') {
+        formData.append('alamat_pengiriman', recipientData.alamat.trim());
       }
-      sessionStorage.removeItem('inventory_checkout_items');
-      sessionStorage.removeItem('inventory_checkout_from');
-    } catch (e) {
-      console.error(e);
+      if (metodePengiriman === 'Titip ke Ustazah') {
+        formData.append('nama_ustazah', namaUstazah.trim());
+      }
+      formData.append('items', JSON.stringify(payloadItems));
+      if (metodeBayar === 'Transfer Bank' && buktiTransferFile) {
+        formData.append('bukti_pembayaran', buktiTransferFile);
+      }
+
+      const res = await apiRequest('/api/pesanan', {
+        method: 'POST',
+        body: formData,
+      });
+
+      try {
+        sessionStorage.removeItem('inventory_checkout_items');
+        sessionStorage.removeItem('inventory_checkout_from');
+        sessionStorage.removeItem('inventory_checkout_can_edit');
+      } catch {
+      }
+
+      showToast(res?.message || 'Pesanan berhasil dibuat', 'success');
+
+      redirectTimeoutRef.current = setTimeout(() => {
+        window.scrollTo(0, 0);
+        navigate('/pesanan', { state: { newOrder: res?.data } });
+      }, 1200);
+    } catch (err) {
+      setIsSubmitting(false);
+      if (err?.field) {
+        setFormErrors((prev) => ({ ...prev, [err.field]: err.message }));
+      }
+      showToast(err.message || 'Gagal membuat pesanan.', 'error');
     }
-
-    // Tampilkan notifikasi toast pesanan berhasil dibuat
-    showToast('Pesanan berhasil dibuat', 'success');
-
-    // Beri jeda 2 detik sebelum diarahkan ke halaman pesanan saya
-    redirectTimeoutRef.current = setTimeout(() => {
-      window.scrollTo(0, 0);
-      navigate('/pesanan', { state: { newOrder } });
-    }, 2000);
   };
 
   return (
@@ -405,7 +436,9 @@ export default function Checkout() {
           <div style={styles.pageHeaderBar}>
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={() => {
+                if (isSubmitting) return;
                 if (fromSource === 'katalog') {
                   navigate('/katalog-modul');
                 } else {
@@ -413,7 +446,10 @@ export default function Checkout() {
                 }
               }}
               className="btn-secondary-outline"
-              style={styles.btnKembali}
+              style={{
+                ...styles.btnKembali,
+                ...(isSubmitting ? { opacity: 0.55, cursor: 'not-allowed' } : {})
+              }}
             >
               <ArrowBackOutlinedIcon sx={{ fontSize: 18 }} />
               <span>
@@ -465,6 +501,7 @@ export default function Checkout() {
                         type="text"
                         value={recipientData.nama}
                         onChange={(e) => {
+                          hasEditedRecipientRef.current = true;
                           setRecipientData({ ...recipientData, nama: e.target.value });
                           if (formErrors.nama) {
                             setFormErrors((prev) => ({ ...prev, nama: null }));
@@ -492,6 +529,7 @@ export default function Checkout() {
                         maxLength={13}
                         value={recipientData.noHp}
                         onChange={(e) => {
+                          hasEditedRecipientRef.current = true;
                           const val = e.target.value.replace(/[^0-9]/g, '');
                           if (val.length <= 13) {
                             setRecipientData({ ...recipientData, noHp: val });
@@ -634,6 +672,7 @@ export default function Checkout() {
                         rows={3}
                         value={recipientData.alamat}
                         onChange={(e) => {
+                          hasEditedRecipientRef.current = true;
                           setRecipientData({ ...recipientData, alamat: e.target.value });
                           if (formErrors.alamat) {
                             setFormErrors((prev) => ({ ...prev, alamat: null }));
@@ -850,7 +889,7 @@ export default function Checkout() {
                                 Ganti Foto
                                 <input
                                   type="file"
-                                  accept="image/jpeg,image/png,image/jpg,image/webp"
+                                  accept="image/jpeg,image/png,image/jpg"
                                   style={{ display: 'none' }}
                                   onChange={handleFileUpload}
                                 />
@@ -869,7 +908,7 @@ export default function Checkout() {
                           <label style={styles.dropzoneWrap}>
                             <input
                               type="file"
-                              accept="image/jpeg,image/png,image/jpg,image/webp"
+                              accept="image/jpeg,image/png,image/jpg"
                               style={{ display: 'none' }}
                               onChange={handleFileUpload}
                             />
@@ -911,20 +950,38 @@ export default function Checkout() {
 
                   {/* List Item Modul */}
                   <div style={styles.summaryItemsScroll}>
+                    {checkoutItems.some((it) => it.isPo || (it.stok !== undefined && it.stok <= 0)) &&
+                      checkoutItems.some((it) => !it.isPo && it.stok > 0) && (
+                        <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', borderRadius: '8px', padding: '10px 12px', marginBottom: '10px', fontSize: '12px', color: '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <ErrorOutlineOutlinedIcon sx={{ fontSize: 18, color: '#dc2626', flexShrink: 0 }} />
+                          <span>
+                            Stok terbaru berubah sehingga pesanan memuat campuran <strong>Ready Stock</strong> dan{' '}
+                            <strong>Pre-Order (PO)</strong>. Silakan kembali ke Keranjang untuk memisahkannya.
+                          </span>
+                        </div>
+                    )}
                     {checkoutItems.some((it) => it.isPo || (it.stok !== undefined && it.stok <= 0)) && (
                       <div style={{ backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', padding: '8px 12px', marginBottom: '10px', fontSize: '11.5px', color: '#92400e', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <ErrorOutlineOutlinedIcon sx={{ fontSize: 16, color: '#d97706' }} />
                         <span>Pesanan memuat modul <strong>Pre-Order (PO)</strong>. Estimasi kirim 7-14 hari kerja.</span>
                       </div>
                     )}
-                    {checkoutItems.map((item) => (
+                    {checkoutItems.map((item, idx) => {
+                      const coverKey = item.id || idx;
+                      const showCover = Boolean(item.cover) && !failedCovers[coverKey];
+                      return (
                       <div key={item.id} style={styles.summaryItemRow}>
-                        {item.cover && (
+                        {showCover ? (
                           <img
                             src={item.cover}
                             alt={item.nama}
                             style={styles.summaryItemThumb}
+                            onError={() =>
+                              setFailedCovers((prev) => ({ ...prev, [coverKey]: true }))
+                            }
                           />
+                        ) : (
+                          <div style={styles.summaryItemThumbFallback}>Belum ada foto</div>
                         )}
                         <div style={styles.summaryItemInfo}>
                           {/* Baris 1: Nama Modul di kiri, Tombol Atur Qty di kanan */}
@@ -1012,7 +1069,8 @@ export default function Checkout() {
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {/* Kalkulasi Biaya */}
@@ -1055,25 +1113,33 @@ export default function Checkout() {
                     >
                       Batal
                     </button>
-                    <button
-                      id="btn-selesaikan-pesanan"
-                      type="button"
-                      className="btn-checkout-confirm"
-                      onClick={handleConfirmOrder}
-                      disabled={isSubmitting}
-                      style={{
-                        ...styles.btnConfirmOrder,
-                        ...(isSubmitting
-                          ? {
-                              opacity: 0.82,
-                              cursor: 'not-allowed'
-                            }
-                          : {})
-                      }}
-                    >
-                      <ShoppingBagOutlinedIcon sx={{ fontSize: 20 }} />
-                      <span>Buat Pesanan Sekarang</span>
-                    </button>
+                    {(() => {
+                      const hasMixedStock =
+                        checkoutItems.some((it) => it.isPo || (it.stok !== undefined && it.stok <= 0)) &&
+                        checkoutItems.some((it) => !it.isPo && it.stok > 0);
+                      const submitDisabled = isSubmitting || hasMixedStock;
+                      return (
+                        <button
+                          id="btn-selesaikan-pesanan"
+                          type="button"
+                          className="btn-checkout-confirm"
+                          onClick={handleConfirmOrder}
+                          disabled={submitDisabled}
+                          style={{
+                            ...styles.btnConfirmOrder,
+                            ...(submitDisabled
+                              ? {
+                                  opacity: 0.65,
+                                  cursor: 'not-allowed'
+                                }
+                              : {})
+                          }}
+                        >
+                          <ShoppingBagOutlinedIcon sx={{ fontSize: 20 }} />
+                          <span>Buat Pesanan Sekarang</span>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
             </div>
@@ -1695,6 +1761,23 @@ const styles = {
     objectFit: 'cover',
     borderRadius: '6px',
     border: '1px solid #e2e8f0',
+    flexShrink: 0
+  },
+  summaryItemThumbFallback: {
+    width: '46px',
+    height: '60px',
+    borderRadius: '6px',
+    backgroundColor: '#f1f5f9',
+    border: '1px solid #e2e8f0',
+    color: '#64748b',
+    fontSize: '9px',
+    fontWeight: '600',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    padding: '3px',
+    boxSizing: 'border-box',
     flexShrink: 0
   },
   summaryItemInfo: {

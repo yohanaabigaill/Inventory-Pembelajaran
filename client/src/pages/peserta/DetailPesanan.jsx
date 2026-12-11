@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { addOrderItemsToKeranjang } from '../../utils/api';
+import { apiRequest, addOrderItemsToKeranjang } from '../../utils/api';
 
 // Icons
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
@@ -22,18 +22,11 @@ import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import html2pdf from 'html2pdf.js';
 import logoRsq from '../../assets/logo rsq.jpeg';
 
-// Covers
-import coverAsasi from '../../assets/asasi.jpg';
 import {
-  getSessionOrders,
-  updateSessionOrder,
-  lepasCadanganStok,
   isOrderExpired,
   isTransferBankOrder,
   getOrderProofHistory,
-  PAYMENT_DEADLINE_MS,
-  REJECTION_TYPES,
-  INITIAL_DEMO_PESANAN
+  REJECTION_TYPES
 } from '../../utils/stockManager';
 
 export default function DetailPesanan() {
@@ -47,12 +40,17 @@ export default function DetailPesanan() {
   const [lightboxImg, setLightboxImg] = useState('');
   const [lightboxTitle, setLightboxTitle] = useState('Bukti Foto');
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isSubmittingCancel, setIsSubmittingCancel] = useState(false);
   const [newProofFile, setNewProofFile] = useState(null);
+  const [newProofRawFile, setNewProofRawFile] = useState(null);
+  const [isSubmittingProof, setIsSubmittingProof] = useState(false);
   const [showKwitansiModal, setShowKwitansiModal] = useState(false);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showKonfirmasiSelesai, setShowKonfirmasiSelesai] = useState(false);
   const [buktiSampaiFile, setBuktiSampaiFile] = useState(null);
+  const [buktiSampaiRawFile, setBuktiSampaiRawFile] = useState(null);
   const [isSubmittingSelesai, setIsSubmittingSelesai] = useState(false);
+  const [failedCovers, setFailedCovers] = useState({});
 
   // Toast
   const [notification, setNotification] = useState(null);
@@ -71,48 +69,62 @@ export default function DetailPesanan() {
     if (location.state?.order && (!id || location.state.order.id === id)) {
       return location.state.order;
     }
-
-    if (id) {
-      const allOrders = getSessionOrders(INITIAL_DEMO_PESANAN);
-      const found = allOrders.find((o) => o.id === id);
-      if (found) return found;
-    }
-
     return null;
   });
+  const [isLoading, setIsLoading] = useState(() => !(location.state?.order && (!id || location.state.order.id === id)) && Boolean(id));
+  const [fetchError, setFetchError] = useState('');
 
-  // Sinkronisasi jika id berubah & cek kedaluwarsa 1 x 24 jam Transfer Bank
-  useEffect(() => {
-    window.scrollTo(0, 0);
-    if (!order && id) {
-      const allOrders = getSessionOrders(INITIAL_DEMO_PESANAN);
-      const found = allOrders.find((o) => o.id === id);
-      if (found) {
-        setOrder(found);
+  const targetOrderId = id || location.state?.order?.id;
+
+  const fetchOrderDetail = useCallback(async ({ silent = false } = {}) => {
+    if (!targetOrderId) {
+      setIsLoading(false);
+      return;
+    }
+    if (!silent) {
+      setIsLoading(true);
+      setFetchError('');
+    }
+    try {
+      const res = await apiRequest(`/api/pesanan/${targetOrderId}`);
+      if (res?.data) {
+        setOrder(res.data);
+      }
+    } catch (err) {
+      if (err.status === 404) {
+        setOrder(null);
+      } else if (!silent) {
+        setFetchError(err.message || 'Gagal memuat detail pesanan.');
+      }
+    } finally {
+      if (!silent) {
+        setIsLoading(false);
       }
     }
-  }, [id, order]);
+  }, [targetOrderId]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    fetchOrderDetail({ silent: Boolean(location.state?.order && (!id || location.state.order.id === id)) });
+  }, [fetchOrderDetail, id, location.state]);
+
+  const expirySyncedRef = useRef(false);
+  useEffect(() => {
+    expirySyncedRef.current = false;
+  }, [order?.id, order?.statusPembayaran]);
 
   useEffect(() => {
     const checkExpired = () => {
-      if (order && isOrderExpired(order, Date.now())) {
-        lepasCadanganStok(order.items || []);
-        const expiredOrder = {
-          ...order,
-          status: 'Kedaluwarsa',
-          statusPembayaran: 'Kedaluwarsa',
-          statusColor: '#c2410c',
-          statusBg: '#ffedd5'
-        };
-        setOrder(expiredOrder);
-        updateSessionOrder(expiredOrder);
+      if (!expirySyncedRef.current && order && isOrderExpired(order, Date.now())) {
+        expirySyncedRef.current = true;
+        fetchOrderDetail({ silent: true });
       }
     };
 
     checkExpired();
     const interval = setInterval(checkExpired, 30000);
     return () => clearInterval(interval);
-  }, [order]);
+  }, [order, fetchOrderDetail]);
 
   // Kunci scroll saat lightbox atau modal batal atau modal kuitansi/selesai terbuka
   useEffect(() => {
@@ -181,9 +193,8 @@ export default function DetailPesanan() {
   const handlePrintInvoice = () => {
     const element = document.getElementById('printable-invoice');
     if (!element) return;
-    const nomorInvoice = order
-      ? 'INV-' + (order.id || '').replace(/^ORD-/, '')
-      : 'Invoice';
+    const invoiceCode = order?.nomor_invoice || `INV/${(order?.id || '').replace(/^ORD-/, '')}`;
+    const nomorInvoice = order ? invoiceCode.replace(/\//g, '-') : 'Invoice';
 
     const offscreen = document.createElement('div');
     offscreen.style.position = 'fixed';
@@ -247,9 +258,8 @@ export default function DetailPesanan() {
   const handlePrintKwitansi = () => {
     const element = document.getElementById('printable-kwitansi');
     if (!element) return;
-    const nomorKwitansi = order
-      ? 'KWT-' + (order.id || '').replace(/^ORD-/, '')
-      : 'Kuitansi';
+    const kwitansiCode = order?.nomor_kwitansi || `KWT/${(order?.id || '').replace(/^ORD-/, '')}`;
+    const nomorKwitansi = order ? kwitansiCode.replace(/\//g, '-') : 'Kuitansi';
 
     const offscreen = document.createElement('div');
     offscreen.style.position = 'fixed';
@@ -402,7 +412,7 @@ export default function DetailPesanan() {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg', 'image/webp'];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg'];
     if (!allowedTypes.includes(file.type)) {
       showToast('Format file harus berupa JPG, JPEG, atau PNG', 'error');
       e.target.value = '';
@@ -418,6 +428,7 @@ export default function DetailPesanan() {
     const reader = new FileReader();
     reader.onload = () => {
       setNewProofFile(reader.result);
+      setNewProofRawFile(file);
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -425,137 +436,82 @@ export default function DetailPesanan() {
 
   const handleBatalPreviewBukti = () => {
     setNewProofFile(null);
+    setNewProofRawFile(null);
   };
 
-  const handleSimpanBukti = () => {
-    if (!newProofFile || !order) return;
-
-    const existingHistory = getOrderProofHistory(order);
-    const isCurrentlyRejected =
-      order.status === 'Ditolak' ||
-      order.status === 'Pembayaran Ditolak' ||
-      order.statusPembayaran === 'Ditolak';
-
-    const newProofEntry = {
-      id: `proof-${Date.now()}`,
-      url: newProofFile,
-      status: 'Menunggu Verifikasi',
-      catatan: ''
-    };
-
-    let nextHistory;
-    if (isCurrentlyRejected) {
-      // Simpan bukti lama di riwayat, lalu tambahkan bukti baru
-      nextHistory = [...existingHistory, newProofEntry];
-    } else if (existingHistory.length === 0) {
-      nextHistory = [newProofEntry];
-    } else {
-      const lastItem = existingHistory[existingHistory.length - 1];
-      if (lastItem && lastItem.status === 'Menunggu Verifikasi') {
-        nextHistory = [...existingHistory.slice(0, -1), { ...lastItem, url: newProofFile }];
-      } else {
-        nextHistory = [...existingHistory, newProofEntry];
+  const handleSimpanBukti = async () => {
+    if (!newProofRawFile || !order || isSubmittingProof) return;
+    setIsSubmittingProof(true);
+    try {
+      const formData = new FormData();
+      formData.append('bukti_pembayaran', newProofRawFile);
+      const res = await apiRequest(`/api/pesanan/${order.id}/bukti-pembayaran`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (res?.data) {
+        setOrder(res.data);
       }
+      setNewProofFile(null);
+      setNewProofRawFile(null);
+      showToast(res?.message || 'Bukti transfer berhasil disimpan dan menunggu verifikasi Admin', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menyimpan bukti pembayaran.', 'error');
+    } finally {
+      setIsSubmittingProof(false);
     }
-
-    const updatedOrder = {
-      ...order,
-      buktiTf: newProofFile,
-      buktiTfList: nextHistory,
-      status: 'Menunggu Verifikasi',
-      statusPembayaran: 'Menunggu Verifikasi',
-      statusColor: '#d97706',
-      statusBg: '#fef3c7'
-    };
-    setOrder(updatedOrder);
-    updateSessionOrder(updatedOrder);
-    setNewProofFile(null);
-    showToast('Bukti transfer berhasil disimpan dan menunggu verifikasi Admin', 'success');
   };
 
-  const handleHapusBukti = () => {
-    setNewProofFile(null);
-    const existingHistory = getOrderProofHistory(order);
-    const remainingHistory =
-      existingHistory.length > 0 && existingHistory[existingHistory.length - 1].status === 'Menunggu Verifikasi'
-        ? existingHistory.slice(0, -1)
-        : [];
-    const lastRemaining = remainingHistory[remainingHistory.length - 1];
-
-    // Jika sebelumnya sudah ada bukti yang ditolak, kembalikan ke status Ditolak
-    if (lastRemaining && lastRemaining.status === 'Ditolak') {
-      const revertedOrder = {
-        ...order,
-        buktiTf: lastRemaining.url,
-        buktiTfList: remainingHistory,
-        status: 'Ditolak',
-        statusPembayaran: 'Ditolak',
-        statusColor: '#dc2626',
-        statusBg: '#fee2e2'
-      };
-      setOrder(revertedOrder);
-      updateSessionOrder(revertedOrder);
-      showToast('Bukti transfer terbaru berhasil dihapus', 'success');
-      return;
+  const handleHapusBukti = async () => {
+    if (!order || isSubmittingProof) return;
+    setIsSubmittingProof(true);
+    try {
+      const res = await apiRequest(`/api/pesanan/${order.id}/bukti-pembayaran`, {
+        method: 'DELETE',
+      });
+      if (res?.data) {
+        setOrder(res.data);
+      }
+      setNewProofFile(null);
+      setNewProofRawFile(null);
+      const nextStatus = res?.data?.status;
+      showToast(
+        res?.message || 'Bukti transfer berhasil dihapus',
+        nextStatus === 'Kedaluwarsa' ? 'error' : 'success'
+      );
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus bukti pembayaran.', 'error');
+    } finally {
+      setIsSubmittingProof(false);
     }
-
-    const deadline = order.batasPembayaran || new Date(Date.now() + PAYMENT_DEADLINE_MS).toISOString();
-    const candidateOrder = {
-      ...order,
-      buktiTf: null,
-      buktiTfList: [],
-      batasPembayaran: deadline,
-      status: 'Belum Bayar',
-      statusPembayaran: 'Belum Bayar',
-      statusColor: '#2563eb',
-      statusBg: '#dbeafe'
-    };
-    if (isOrderExpired(candidateOrder)) {
-      lepasCadanganStok(candidateOrder.items || []);
-      const expiredOrder = {
-        ...candidateOrder,
-        status: 'Kedaluwarsa',
-        statusPembayaran: 'Kedaluwarsa',
-        statusColor: '#c2410c',
-        statusBg: '#ffedd5'
-      };
-      setOrder(expiredOrder);
-      updateSessionOrder(expiredOrder);
-      showToast('Batas waktu pembayaran 1 x 24 jam telah berakhir, pesanan menjadi Kedaluwarsa', 'error');
-      return;
-    }
-    setOrder(candidateOrder);
-    updateSessionOrder(candidateOrder);
-    showToast('Bukti transfer berhasil dihapus', 'success');
   };
 
-  const handleConfirmBatal = () => {
-    if (!canCancelOrder) return;
-
-    // Kembalikan cadangan stok jika pesanan dibatalkan
-    lepasCadanganStok(order?.items || []);
-
-    const updatedOrder = {
-      ...order,
-      status: 'Dibatalkan',
-      statusPembayaran: 'Dibatalkan',
-      statusColor: '#64748b',
-      statusBg: '#f1f5f9'
-    };
-
-    setOrder(updatedOrder);
-    updateSessionOrder(updatedOrder);
-    setIsCancelling(false);
-    setNewProofFile(null);
-
-    showToast('Pesanan berhasil dibatalkan', 'success');
+  const handleConfirmBatal = async () => {
+    if (!canCancelOrder || !order || isSubmittingCancel) return;
+    setIsSubmittingCancel(true);
+    try {
+      const res = await apiRequest(`/api/pesanan/${order.id}/batal`, {
+        method: 'PATCH',
+      });
+      if (res?.data) {
+        setOrder(res.data);
+      }
+      setIsCancelling(false);
+      setNewProofFile(null);
+      setNewProofRawFile(null);
+      showToast(res?.message || 'Pesanan berhasil dibatalkan', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal membatalkan pesanan.', 'error');
+    } finally {
+      setIsSubmittingCancel(false);
+    }
   };
 
   const handleFileBuktiSampai = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg', 'image/webp'];
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/jpg'];
     if (!allowedTypes.includes(file.type)) {
       showToast('Format foto harus berupa JPG, JPEG, atau PNG', 'error');
       e.target.value = '';
@@ -571,37 +527,37 @@ export default function DetailPesanan() {
     const reader = new FileReader();
     reader.onload = () => {
       setBuktiSampaiFile(reader.result);
+      setBuktiSampaiRawFile(file);
       showToast('Foto bukti modul berhasil dipilih', 'success');
     };
     reader.readAsDataURL(file);
     e.target.value = '';
   };
 
-  const handleConfirmPesananSelesai = () => {
+  const handleConfirmPesananSelesai = async () => {
+    if (!order || isSubmittingSelesai) return;
     setIsSubmittingSelesai(true);
-    setTimeout(() => {
-      const now = new Date();
-      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-      const nowStr = `${now.getDate()} ${monthNames[now.getMonth()]} ${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-      const updatedOrder = {
-        ...order,
-        status: 'Selesai',
-        statusPengiriman: 'Selesai',
-        statusColor: '#16a34a',
-        statusBg: '#dcfce7',
-        buktiSampai: {
-          fotoUrl: buktiSampaiFile || null,
-          tanggal: nowStr
-        }
-      };
-
-      setOrder(updatedOrder);
-      updateSessionOrder(updatedOrder);
-      setIsSubmittingSelesai(false);
+    try {
+      const formData = new FormData();
+      if (buktiSampaiRawFile) {
+        formData.append('bukti_sampai', buktiSampaiRawFile);
+      }
+      const res = await apiRequest(`/api/pesanan/${order.id}/selesai`, {
+        method: 'PATCH',
+        body: formData,
+      });
+      if (res?.data) {
+        setOrder(res.data);
+      }
+      setBuktiSampaiFile(null);
+      setBuktiSampaiRawFile(null);
       setShowKonfirmasiSelesai(false);
-      showToast('Pesanan berhasil diterima', 'success');
-    }, 350);
+      showToast(res?.message || 'Pesanan berhasil diterima', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal mengonfirmasi pesanan diterima.', 'error');
+    } finally {
+      setIsSubmittingSelesai(false);
+    }
   };
 
   const handlePesanLagi = async () => {
@@ -634,23 +590,45 @@ export default function DetailPesanan() {
             onToggleSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
           />
           <main style={styles.contentBody}>
-            <div style={styles.emptyCard}>
-              <div style={styles.emptyIconWrap}>
-                <ShoppingBagOutlinedIcon sx={{ fontSize: 50, color: '#94a3b8' }} />
+            {isLoading ? (
+              <div style={styles.emptyCard}>
+                <p style={{ ...styles.emptySubtitle, fontWeight: '600' }}>Memuat detail pesanan...</p>
               </div>
-              <h3 style={styles.emptyTitle}>Pesanan Tidak Ditemukan</h3>
-              <p style={styles.emptySubtitle}>
-                Pesanan dengan nomor <strong>{id}</strong> tidak dapat ditemukan atau telah dihapus.
-              </p>
-              <button
-                type="button"
-                onClick={handleKembaliKePesanan}
-                className="btn-primary-green"
-                style={styles.btnPrimaryLg}
-              >
-                Kembali ke Pesanan Saya
-              </button>
-            </div>
+            ) : fetchError ? (
+              <div style={styles.emptyCard}>
+                <div style={{ ...styles.emptyIconWrap, backgroundColor: '#fef2f2' }}>
+                  <ErrorOutlineOutlinedIcon sx={{ fontSize: 46, color: '#dc2626' }} />
+                </div>
+                <h3 style={{ ...styles.emptyTitle, color: '#dc2626' }}>Gagal Memuat Detail Pesanan</h3>
+                <p style={styles.emptySubtitle}>{fetchError}</p>
+                <button
+                  type="button"
+                  onClick={() => fetchOrderDetail()}
+                  className="btn-primary-green"
+                  style={styles.btnPrimaryLg}
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            ) : (
+              <div style={styles.emptyCard}>
+                <div style={styles.emptyIconWrap}>
+                  <ShoppingBagOutlinedIcon sx={{ fontSize: 50, color: '#94a3b8' }} />
+                </div>
+                <h3 style={styles.emptyTitle}>Pesanan Tidak Ditemukan</h3>
+                <p style={styles.emptySubtitle}>
+                  Pesanan dengan nomor <strong>{id}</strong> tidak dapat ditemukan atau telah dihapus.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleKembaliKePesanan}
+                  className="btn-primary-green"
+                  style={styles.btnPrimaryLg}
+                >
+                  Kembali ke Pesanan Saya
+                </button>
+              </div>
+            )}
           </main>
         </div>
       </div>
@@ -692,21 +670,19 @@ export default function DetailPesanan() {
       order.statusPembayaran === 'Ditolak') &&
     order.status !== 'Dibatalkan' &&
     order.status !== 'Kedaluwarsa';
+  const proofHistory = getOrderProofHistory(order);
+  const hasPartialPaymentInHistory = proofHistory.some(
+    (p) => p.status === 'Ditolak' && p.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT
+  );
   const isPartialPaymentRejection =
     isDitolak && order.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT;
-  const canEditProof =
-    (order.status === 'Belum Bayar' ||
-      order.status === 'Menunggu Verifikasi' ||
-      order.statusPembayaran === 'Belum Bayar' ||
-      order.statusPembayaran === 'Menunggu Verifikasi') &&
-    order.status !== 'Dibatalkan' &&
-    order.status !== 'Kedaluwarsa';
+  const canEditProof = isBelumBayar;
   const canReuploadOnReject = isDitolak && isTransferBankOrder(order);
-  const canCancelOrder = isBelumBayar || (isDitolak && !isPartialPaymentRejection);
+  const canCancelOrder =
+    isBelumBayar || (isDitolak && !isPartialPaymentRejection && !hasPartialPaymentInHistory);
   const isDikirim =
     (order.status || '').toLowerCase().trim() === 'dikirim' ||
     (order.statusPengiriman || '').toLowerCase().trim() === 'dikirim';
-  const proofHistory = getOrderProofHistory(order);
 
   const ongkir =
     order.biayaKirim !== undefined
@@ -809,9 +785,31 @@ export default function DetailPesanan() {
                 </div>
               </div>
 
-              <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
-                <span className="detail-header-order-date-label" style={styles.headerOrderDateLabel}>WAKTU PEMESANAN</span>
-                <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggal}</span>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
+                  <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU PEMESANAN</span>
+                  <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggal}</span>
+                </div>
+                {order.tanggalPembayaran && (
+                  <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU PEMBAYARAN</span>
+                    <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggalPembayaran}</span>
+                  </div>
+                )}
+                {order.tanggalVerifikasi && (
+                  <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU VERIFIKASI</span>
+                    <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggalVerifikasi}</span>
+                  </div>
+                )}
+                {(order.tanggalSampai || order.buktiSampai?.tanggal) && (
+                  <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU DITERIMA</span>
+                    <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>
+                      {order.tanggalSampai || order.buktiSampai?.tanggal}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -872,6 +870,27 @@ export default function DetailPesanan() {
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#c2410c', marginTop: '3px', lineHeight: '1.5' }}>
                     Batas waktu pembayaran Transfer Bank (1 x 24 jam) telah berakhir dan belum ada bukti transfer yang diunggah. Silakan buat pesanan baru.
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Info Menunggu Restock (jika stok fisik gudang saat ini < jumlah pesanan non-PO) */}
+            {order.has_kurang_stok && (
+              <div style={styles.alertDeadline}>
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#d97706', flexShrink: 0, marginTop: '2px' }} />
+                <div>
+                  <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#92400e' }}>
+                    Menunggu Restock Gudang
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#b45309', marginTop: '3px', lineHeight: '1.5' }}>
+                    Stok gudang kurang{' '}
+                    <strong>
+                      {order.total_kekurangan_stok ||
+                        order.items.reduce((sum, it) => sum + (it.kekurangan_stok || 0), 0)}{' '}
+                      pcs
+                    </strong>
+                    . Pengiriman diproses setelah stok tersedia.
                   </div>
                 </div>
               </div>
@@ -1100,13 +1119,43 @@ export default function DetailPesanan() {
                                         </div>
                                       </div>
 
+                                      {isProofRejected && (proof.jenisPenolakan || proof.catatan) && (
+                                        <div
+                                          style={{
+                                            width: '215px',
+                                            boxSizing: 'border-box',
+                                            backgroundColor: '#fef2f2',
+                                            border: '1px solid #fecaca',
+                                            borderRadius: '8px',
+                                            padding: '8px 10px',
+                                            fontSize: '11.5px',
+                                            lineHeight: '1.45',
+                                            color: '#991b1b',
+                                            wordBreak: 'break-word'
+                                          }}
+                                        >
+                                          {proof.jenisPenolakan && (
+                                            <div style={{ fontWeight: '700', marginBottom: proof.catatan ? '3px' : 0 }}>
+                                              {proof.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT
+                                                ? 'Nominal transfer kurang'
+                                                : 'Bukti tidak valid / Dana belum masuk'}
+                                            </div>
+                                          )}
+                                          {proof.catatan && (
+                                            <div style={{ color: '#b91c1c' }}>
+                                              <strong>Alasan:</strong> {proof.catatan}
+                                            </div>
+                                          )}
+                                        </div>
+                                      )}
+
                                       {!newProofFile && canEditProof && isLast && proof.status === 'Menunggu Verifikasi' && (
                                         <div style={styles.proofBtnGroup}>
                                           <label style={styles.btnChangeProof}>
                                             Ganti Foto
                                             <input
                                               type="file"
-                                              accept="image/jpeg,image/png,image/jpg,image/webp"
+                                              accept="image/jpeg,image/png,image/jpg"
                                               style={{ display: 'none' }}
                                               onChange={handleChooseProof}
                                             />
@@ -1178,7 +1227,7 @@ export default function DetailPesanan() {
                                         Ganti Foto
                                         <input
                                           type="file"
-                                          accept="image/jpeg,image/png,image/jpg,image/webp"
+                                          accept="image/jpeg,image/png,image/jpg"
                                           style={{ display: 'none' }}
                                           onChange={handleChooseProof}
                                         />
@@ -1195,11 +1244,12 @@ export default function DetailPesanan() {
 
                                     <button
                                       type="button"
+                                      disabled={isSubmittingProof}
                                       onClick={handleSimpanBukti}
                                       className="btn-primary-green"
                                       style={styles.btnSaveProofInline}
                                     >
-                                      Simpan
+                                      {isSubmittingProof ? 'Menyimpan...' : 'Simpan'}
                                     </button>
                                   </div>
                                 )}
@@ -1212,7 +1262,7 @@ export default function DetailPesanan() {
                                     <span>Unggah Ulang Bukti</span>
                                     <input
                                       type="file"
-                                      accept="image/jpeg,image/png,image/jpg,image/webp"
+                                      accept="image/jpeg,image/png,image/jpg"
                                       style={{ display: 'none' }}
                                       onChange={handleChooseProof}
                                     />
@@ -1228,7 +1278,7 @@ export default function DetailPesanan() {
                             <label style={styles.dropzoneWrap}>
                               <input
                                 type="file"
-                                accept="image/jpeg,image/png,image/jpg,image/webp"
+                                accept="image/jpeg,image/png,image/jpg"
                                 style={{ display: 'none' }}
                                 onChange={handleChooseProof}
                               />
@@ -1274,14 +1324,22 @@ export default function DetailPesanan() {
 
               {/* List Item Modul */}
               <div style={styles.summaryItemsScroll}>
-                {order.items.map((item, idx) => (
+                {order.items.map((item, idx) => {
+                  const coverKey = item.id || idx;
+                  const showCover = Boolean(item.cover) && !failedCovers[coverKey];
+                  return (
                   <div key={idx} style={styles.summaryItemRow}>
-                    {item.cover && (
+                    {showCover ? (
                       <img
-                        src={item.cover || coverAsasi}
+                        src={item.cover}
                         alt={item.nama}
                         style={styles.summaryItemThumb}
+                        onError={() =>
+                          setFailedCovers((prev) => ({ ...prev, [coverKey]: true }))
+                        }
                       />
+                    ) : (
+                      <div style={styles.summaryItemThumbFallback}>Belum ada foto</div>
                     )}
                     <div style={styles.summaryItemInfo}>
                       {/* Baris 1: Nama Modul di kiri */}
@@ -1291,6 +1349,11 @@ export default function DetailPesanan() {
                           {item.isPo && (
                             <span style={{ marginLeft: '8px', fontSize: '10.5px', fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fde68a', padding: '1px 6px', borderRadius: '4px' }}>
                               Pre-Order (PO)
+                            </span>
+                          )}
+                          {item.is_kurang_stok && (
+                            <span style={{ marginLeft: '8px', fontSize: '10.5px', fontWeight: '700', color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '1px 6px', borderRadius: '4px' }}>
+                              Menunggu Restock (kurang {item.kekurangan_stok} pcs)
                             </span>
                           )}
                         </div>
@@ -1307,7 +1370,8 @@ export default function DetailPesanan() {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Kalkulasi Biaya */}
@@ -1400,6 +1464,7 @@ export default function DetailPesanan() {
             <div style={styles.modalCancelFooter}>
               <button
                 type="button"
+                disabled={isSubmittingCancel}
                 onClick={() => setIsCancelling(false)}
                 className="btn-secondary-outline"
                 style={styles.btnBatalModal}
@@ -1408,11 +1473,12 @@ export default function DetailPesanan() {
               </button>
               <button
                 type="button"
+                disabled={isSubmittingCancel}
                 onClick={handleConfirmBatal}
                 className="btn-danger-red"
                 style={styles.btnConfirmCancelModal}
               >
-                Ya, Batalkan Pesanan
+                {isSubmittingCancel ? 'Membatalkan...' : 'Ya, Batalkan Pesanan'}
               </button>
             </div>
           </div>
@@ -1497,7 +1563,10 @@ export default function DetailPesanan() {
                       <span style={{ fontSize: '12px', color: '#15803d', fontWeight: '600' }}>✓ Foto Berhasil Dipilih</span>
                       <button
                         type="button"
-                        onClick={() => setBuktiSampaiFile(null)}
+                        onClick={() => {
+                      setBuktiSampaiFile(null);
+                      setBuktiSampaiRawFile(null);
+                    }}
                         className="btn-danger-red"
                         style={styles.btnHapusBuktiSampai}
                       >
@@ -1509,7 +1578,7 @@ export default function DetailPesanan() {
                   <label style={styles.dropzoneBuktiSampai}>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/jpg"
                       style={{ display: 'none' }}
                       onChange={handleFileBuktiSampai}
                     />
@@ -1593,7 +1662,7 @@ export default function DetailPesanan() {
                 <div style={{ textAlign: 'right' }}>
                   <div style={styles.kwitansiDocType} className="invoice-doc-type">INVOICE</div>
                   <div style={styles.invoiceDocNumber} className="invoice-doc-no">
-                    NO: INV/{(order.id || '').replace(/^ORD-/, '')}
+                    NO: {order.nomor_invoice || `INV/${(order.id || '').replace(/^ORD-/, '')}`}
                   </div>
                   <div className="invoice-doc-date" style={{ ...styles.kwitansiDocDate, fontSize: '11px', whiteSpace: 'nowrap' }}>
                     Tanggal Dokumen : {formatTanggal(order.tanggal)}
@@ -1820,7 +1889,7 @@ export default function DetailPesanan() {
                     <td style={styles.metaLabelCol}>Nomor</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {`KWT/${(order.id || '').replace(/^ORD-/, '')}`}
+                      {order.nomor_kwitansi || `KWT/${(order.id || '').replace(/^ORD-/, '')}`}
                     </td>
                   </tr>
                   <tr>
@@ -1848,14 +1917,14 @@ export default function DetailPesanan() {
                     <td style={styles.metaLabelCol}>Tanggal Pembayaran</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {formatTanggal(order.tanggal)}
+                      {formatTanggal(order.tanggalPembayaran || order.tanggal)}
                     </td>
                   </tr>
                   <tr>
                     <td style={styles.metaLabelCol}>Pembayaran Terverifikasi</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {formatTanggal(order.tanggal)}
+                      {formatTanggal(order.tanggalVerifikasi || order.tanggalPembayaran || order.tanggal)}
                     </td>
                   </tr>
                   <tr>
@@ -2395,6 +2464,23 @@ const styles = {
     objectFit: 'cover',
     borderRadius: '6px',
     border: '1px solid #e2e8f0',
+    flexShrink: 0
+  },
+  summaryItemThumbFallback: {
+    width: '46px',
+    height: '60px',
+    borderRadius: '6px',
+    backgroundColor: '#f1f5f9',
+    border: '1px solid #e2e8f0',
+    color: '#64748b',
+    fontSize: '9px',
+    fontWeight: '600',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    padding: '3px',
+    boxSizing: 'border-box',
     flexShrink: 0
   },
   summaryItemInfo: {

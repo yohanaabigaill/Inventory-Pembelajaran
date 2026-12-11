@@ -5,8 +5,11 @@ import multer from 'multer';
 const UPLOAD_DIRS = {
   modul: path.resolve('uploads/modul'),
   profile: path.resolve('uploads/profile'),
+  buktiPembayaran: path.resolve('uploads/bukti-pembayaran'),
+  buktiSampai: path.resolve('uploads/bukti-sampai'),
 };
 const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024;
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/jpg']);
 
 const ensureUploadDir = (dirPath) => {
@@ -25,7 +28,14 @@ const imageFileFilter = (req, file, cb) => {
 };
 
 // Buat middleware upload gambar berdasarkan folder, prefix nama file, dan nama field
-const createImageUploadMiddleware = ({ uploadDir, prefix, fieldName, errorMessage }) => {
+const createImageUploadMiddleware = ({
+  uploadDir,
+  prefix,
+  fieldName,
+  errorMessage,
+  maxSizeBytes = MAX_IMAGE_SIZE_BYTES,
+  sizeErrorMessage = 'Ukuran foto maksimal 2MB',
+}) => {
   const storage = multer.diskStorage({
     destination: (req, file, cb) => {
       try {
@@ -46,7 +56,7 @@ const createImageUploadMiddleware = ({ uploadDir, prefix, fieldName, errorMessag
   const uploader = multer({
     storage,
     fileFilter: imageFileFilter,
-    limits: { fileSize: MAX_IMAGE_SIZE_BYTES },
+    limits: { fileSize: maxSizeBytes },
   }).single(fieldName);
 
   return (req, res, next) => {
@@ -57,7 +67,7 @@ const createImageUploadMiddleware = ({ uploadDir, prefix, fieldName, errorMessag
         return res.status(400).json({
           status: 'error',
           field: fieldName,
-          message: 'Ukuran foto maksimal 2MB',
+          message: sizeErrorMessage,
         });
       }
 
@@ -95,7 +105,27 @@ export const uploadProfilePhoto = createImageUploadMiddleware({
   errorMessage: 'Gagal mengunggah foto profil.',
 });
 
-// Hapus file upload lokal dari folder modul atau profil
+// Upload bukti pembayaran transfer bank
+export const uploadBuktiPembayaran = createImageUploadMiddleware({
+  uploadDir: UPLOAD_DIRS.buktiPembayaran,
+  prefix: 'bukti-bayar',
+  fieldName: 'bukti_pembayaran',
+  errorMessage: 'Gagal mengunggah bukti pembayaran.',
+  maxSizeBytes: MAX_PROOF_SIZE_BYTES,
+  sizeErrorMessage: 'Ukuran file maksimal 5MB',
+});
+
+// Upload bukti modul sampai saat konfirmasi selesai
+export const uploadBuktiSampai = createImageUploadMiddleware({
+  uploadDir: UPLOAD_DIRS.buktiSampai,
+  prefix: 'bukti-sampai',
+  fieldName: 'bukti_sampai',
+  errorMessage: 'Gagal mengunggah foto bukti sampai.',
+  maxSizeBytes: MAX_PROOF_SIZE_BYTES,
+  sizeErrorMessage: 'Ukuran foto maksimal 5MB',
+});
+
+// Hapus file upload lokal dari folder upload yang dikelola
 export const removeLocalUploadFile = (filePath) => {
   if (!filePath || typeof filePath !== 'string') return;
 
@@ -104,6 +134,10 @@ export const removeLocalUploadFile = (filePath) => {
     targetDir = UPLOAD_DIRS.modul;
   } else if (filePath.startsWith('/uploads/profile/')) {
     targetDir = UPLOAD_DIRS.profile;
+  } else if (filePath.startsWith('/uploads/bukti-pembayaran/')) {
+    targetDir = UPLOAD_DIRS.buktiPembayaran;
+  } else if (filePath.startsWith('/uploads/bukti-sampai/')) {
+    targetDir = UPLOAD_DIRS.buktiSampai;
   }
   if (!targetDir) return;
 
