@@ -118,7 +118,6 @@ CREATE TABLE IF NOT EXISTS `pesanan` (
   `user_id` INT NOT NULL,
   `nama_penerima` VARCHAR(100) NOT NULL,
   `no_hp_penerima` VARCHAR(20) NOT NULL,
-  `tanggal_pesanan` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `batas_pembayaran` DATETIME DEFAULT NULL,
   `tipe_pesanan` ENUM('Ready Stock', 'Pre-Order') NOT NULL DEFAULT 'Ready Stock',
   `ongkir` INT NOT NULL DEFAULT 0,
@@ -131,7 +130,9 @@ CREATE TABLE IF NOT EXISTS `pesanan` (
   `alasan_penolakan` TEXT DEFAULT NULL,
   `status_pengiriman` ENUM('Perlu Dikirim', 'Dikirim', 'Selesai') DEFAULT NULL,
   `tanggal_kirim` DATE DEFAULT NULL,
-  `bukti_pembayaran` VARCHAR(255) DEFAULT NULL,
+  `tanggal_pembayaran` DATETIME DEFAULT NULL,
+  `tanggal_verifikasi` DATETIME DEFAULT NULL,
+  `tanggal_sampai` DATETIME DEFAULT NULL,
   `bukti_sampai` VARCHAR(255) DEFAULT NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
@@ -149,3 +150,16 @@ CREATE TABLE IF NOT EXISTS `detail_pesanan` (
   FOREIGN KEY (`pesanan_id`) REFERENCES `pesanan`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`modul_id`) REFERENCES `modul`(`id`) ON DELETE RESTRICT
 );
+
+-- 11. TABEL RIWAYAT BUKTI PEMBAYARAN (Histori Bukti Transfer Per Pesanan)
+CREATE TABLE IF NOT EXISTS `riwayat_bukti_pembayaran` (
+  `id` INT AUTO_INCREMENT PRIMARY KEY,
+  `pesanan_id` INT NOT NULL,
+  `file_path` VARCHAR(255) NOT NULL,
+  `status` ENUM('Menunggu Verifikasi', 'Disetujui', 'Ditolak') NOT NULL DEFAULT 'Menunggu Verifikasi',
+  `jenis_penolakan` ENUM('bukti_tidak_valid', 'nominal_kurang') DEFAULT NULL,
+  `catatan` TEXT DEFAULT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`pesanan_id`) REFERENCES `pesanan`(`id`) ON DELETE CASCADE
+);
+
