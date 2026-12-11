@@ -246,6 +246,12 @@ export default function ModulMasuk() {
   const [jenisList, setJenisList] = useState([]);
   const [isLoadingMaster, setIsLoadingMaster] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [opnameLock, setOpnameLock] = useState({
+    locked: false,
+    periode: '',
+    statusPeriode: null,
+    message: ''
+  });
 
   // Form State
   const [tanggalMasuk, setTanggalMasuk] = useState('');
@@ -287,13 +293,17 @@ export default function ModulMasuk() {
     const fetchMasterData = async () => {
       setIsLoadingMaster(true);
       try {
-        const [modulRes, jenisRes] = await Promise.all([
+        const [modulRes, jenisRes, lockRes] = await Promise.all([
           apiRequest('/api/modul'),
           apiRequest('/api/jenis-modul'),
+          apiRequest('/api/stok-opname/shipping-lock').catch(() => null),
         ]);
         if (!active) return;
         setModulList(Array.isArray(modulRes?.data) ? modulRes.data : []);
         setJenisList(Array.isArray(jenisRes?.data) ? jenisRes.data : []);
+        if (lockRes?.data) {
+          setOpnameLock(lockRes.data);
+        }
       } catch (err) {
         if (!active) return;
         showToast(err.message || 'Gagal memuat daftar modul.', 'error');
@@ -307,6 +317,10 @@ export default function ModulMasuk() {
       active = false;
     };
   }, []);
+
+  const opnameLockMessage = opnameLock.locked
+    ? `Stok opname periode ${opnameLock.periode} masih ${opnameLock.statusPeriode}. Selesaikan verifikasi terlebih dahulu.`
+    : '';
 
   const kategoriOptions = useMemo(() => {
     const names = jenisList.map((j) => j.nama || j.nama_jenis).filter(Boolean);
@@ -429,6 +443,10 @@ export default function ModulMasuk() {
   const handleSimpan = async (e) => {
     if (e) e.preventDefault();
     if (isSubmitting) return;
+    if (opnameLock.locked) {
+      showToast(opnameLockMessage, 'error');
+      return;
+    }
 
     const err = {};
     if (!tanggalMasuk) {
@@ -548,6 +566,33 @@ export default function ModulMasuk() {
                 <ErrorOutlineOutlinedIcon sx={{ fontSize: 20 }} />
               )}
               <span>{notification.message}</span>
+            </div>
+          )}
+
+          {/* Banner Peringatan jika Stok Opname sedang berlangsung */}
+          {opnameLock.locked && (
+            <div
+              style={{
+                backgroundColor: '#fffbeb',
+                border: '1px solid #fcd34d',
+                borderLeft: '4px solid #d97706',
+                borderRadius: '12px',
+                padding: '14px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                color: '#92400e',
+                fontSize: '13.5px',
+                lineHeight: '1.5'
+              }}
+            >
+              <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#d97706', flexShrink: 0 }} />
+              <div>
+                <strong style={{ display: 'block', fontSize: '14px', color: '#78350f', marginBottom: '2px' }}>
+                  Modul Masuk Ditahan Sementara
+                </strong>
+                <span>{opnameLockMessage}</span>
+              </div>
             </div>
           )}
 
@@ -834,7 +879,13 @@ export default function ModulMasuk() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  style={{ ...styles.btnSimpan, opacity: isSubmitting ? 0.7 : 1, cursor: isSubmitting ? 'not-allowed' : 'pointer' }}
+                  aria-disabled={opnameLock.locked || isSubmitting}
+                  style={{
+                    ...styles.btnSimpan,
+                    opacity: opnameLock.locked ? 0.45 : (isSubmitting ? 0.7 : 1),
+                    cursor: (opnameLock.locked || isSubmitting) ? 'not-allowed' : 'pointer',
+                    ...(opnameLock.locked ? { boxShadow: 'none' } : {})
+                  }}
                   className="btn-simpan-responsive"
                 >
                   <SaveOutlinedIcon sx={{ fontSize: 18 }} />

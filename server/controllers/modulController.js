@@ -418,6 +418,18 @@ export const deleteModul = async (req, res) => {
       });
     }
 
+    // Validasi modul belum tercatat dalam riwayat stok opname
+    const [opnameRefRows] = await pool.query(
+      'SELECT COUNT(*) AS total FROM detail_stok_opname WHERE modul_id = ?',
+      [id]
+    );
+    if (opnameRefRows[0].total > 0) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Modul tidak dapat dihapus karena sudah tercatat dalam riwayat stok opname.',
+      });
+    }
+
     await pool.query('DELETE FROM modul WHERE id = ?', [id]);
     removeLocalUploadFile(targetRows[0].cover);
 

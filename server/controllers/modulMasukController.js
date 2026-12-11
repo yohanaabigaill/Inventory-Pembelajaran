@@ -1,5 +1,6 @@
 import pool from '../config/database.js';
 import { computeModulStatus } from './modulController.js';
+import { getShippingLockStatus } from './stokOpnameController.js';
 
 const parsePositiveId = (rawId) => {
   const id = Number(rawId);
@@ -257,6 +258,15 @@ export const createModulMasuk = async (req, res) => {
   try {
     connection = await pool.getConnection();
     await connection.beginTransaction();
+
+    const opnameLock = await getShippingLockStatus(connection);
+    if (opnameLock.locked) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: `Modul masuk ditahan karena stok opname periode ${opnameLock.periode} masih ${opnameLock.statusPeriode}. Selesaikan verifikasi terlebih dahulu.`,
+      });
+    }
 
     const [modulRows] = await connection.query(
       'SELECT id, judul_modul, stok_fisik, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',

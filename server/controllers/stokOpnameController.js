@@ -1,4 +1,5 @@
 import pool from '../config/database.js';
+import { computeModulStatus } from './modulController.js';
 
 const PERIODE_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -79,7 +80,7 @@ const loadPeriodData = async (executor, periode) => {
   // Jika belum ada stok opname, ambil semua modul dari Data Modul
   if (headerRows.length === 0) {
     const [modulRows] = await executor.query(
-      `SELECT m.id AS modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis, m.stok_fisik
+      `SELECT m.id AS modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis, m.stok_fisik, m.stok_reserved
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
        ORDER BY m.id ASC`
@@ -97,6 +98,7 @@ const loadPeriodData = async (executor, periode) => {
         kategori: row.nama_jenis,
         jenis_id: row.jenis_id,
         stokSistem: Number(row.stok_fisik ?? 0),
+        stokReserved: Number(row.stok_reserved ?? 0),
         inputFisik: '',
         catatan: '',
         status: 'Belum Diinput',
@@ -113,7 +115,7 @@ const loadPeriodData = async (executor, periode) => {
   if (isFinalOrWaiting) {
     const [rows] = await executor.query(
       `SELECT d.modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis,
-              d.stok_sistem, d.stok_fisik, d.status_item, d.catatan
+              d.stok_sistem, m.stok_reserved, d.stok_fisik, d.status_item, d.catatan
        FROM detail_stok_opname d
        INNER JOIN modul m ON d.modul_id = m.id
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
@@ -127,6 +129,7 @@ const loadPeriodData = async (executor, periode) => {
     const [rows] = await executor.query(
       `SELECT m.id AS modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               COALESCE(d.stok_sistem, m.stok_fisik) AS stok_sistem,
+              m.stok_reserved,
               d.stok_fisik,
               COALESCE(d.status_item, 'Belum Diinput') AS status_item,
               d.catatan
@@ -152,6 +155,7 @@ const loadPeriodData = async (executor, periode) => {
       kategori: row.nama_jenis,
       jenis_id: row.jenis_id,
       stokSistem: Number(row.stok_sistem ?? 0),
+      stokReserved: Number(row.stok_reserved ?? 0),
       inputFisik: row.stok_fisik !== null && row.stok_fisik !== undefined ? Number(row.stok_fisik) : '',
       catatan: row.catatan || '',
       status: row.status_item || 'Belum Diinput',
@@ -389,6 +393,190 @@ export const saveStokOpnameDraft = (req, res) => processStokOpnameSave(req, res,
 
 // Ajukan verifikasi ke Super Admin
 export const submitStokOpname = (req, res) => processStokOpnameSave(req, res, 'submit');
+
+// Verifikasi (Setujui / Tolak) stok opname oleh Super Admin
+export const verifyStokOpname = async (req, res) => {
+  const periode = String(req.body?.periode ?? '').trim() || getCurrentPeriode();
+
+  if (!PERIODE_REGEX.test(periode)) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Format periode tidak valid. Gunakan format YYYY-MM.',
+    });
+  }
+
+  if (periode > getCurrentPeriode()) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Verifikasi tidak dapat dilakukan untuk periode bulan mendatang.',
+    });
+  }
+
+  const rawDecisions = req.body?.decisions ?? req.body?.items;
+  if (!Array.isArray(rawDecisions) || rawDecisions.length === 0) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Keputusan verifikasi modul wajib diisi.',
+    });
+  }
+
+  const decisionMap = new Map();
+  for (const entry of rawDecisions) {
+    if (!entry || typeof entry !== 'object') continue;
+    const modulId = Number(entry.modul_id ?? entry.id);
+    const status = String(entry.status ?? '').trim();
+    if (!Number.isInteger(modulId) || modulId <= 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'ID modul pada keputusan verifikasi tidak valid.',
+      });
+    }
+    if (status !== 'Disetujui' && status !== 'Ditolak') {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Status verifikasi modul harus Disetujui atau Ditolak.',
+      });
+    }
+    decisionMap.set(modulId, status);
+  }
+
+  const catatanPenolakan = String(
+    req.body?.catatan_penolakan ?? req.body?.catatanPenolakan ?? ''
+  ).trim();
+
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    const [headerRows] = await connection.query(
+      'SELECT id, status_periode FROM stok_opname WHERE periode = ? FOR UPDATE',
+      [periode]
+    );
+    const header = headerRows[0];
+
+    if (!header || header.status_periode !== 'Menunggu Verifikasi') {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: 'Stok opname periode ini belum diajukan atau sudah diverifikasi.',
+      });
+    }
+
+    const [detailRows] = await connection.query(
+      `SELECT id, modul_id, stok_sistem, stok_fisik, status_item
+       FROM detail_stok_opname
+       WHERE stok_opname_id = ?
+       FOR UPDATE`,
+      [header.id]
+    );
+
+    if (detailRows.length === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'Data detail stok opname untuk periode ini tidak ditemukan.',
+      });
+    }
+
+    let ditolakCount = 0;
+    let belumCount = 0;
+    const resolvedItems = [];
+
+    for (const row of detailRows) {
+      // Pertahankan item yang sudah Disetujui dari putaran verifikasi sebelumnya
+      let nextStatus = row.status_item === 'Disetujui' ? 'Disetujui' : decisionMap.get(row.modul_id);
+      if (nextStatus !== 'Disetujui' && nextStatus !== 'Ditolak') {
+        belumCount += 1;
+        continue;
+      }
+      if (nextStatus === 'Ditolak') {
+        ditolakCount += 1;
+      }
+      resolvedItems.push({ detail: row, nextStatus });
+    }
+
+    if (belumCount > 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: `Masih ada ${belumCount} modul yang belum diverifikasi.`,
+      });
+    }
+
+    if (ditolakCount > 0 && !catatanPenolakan) {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        field: 'catatan_penolakan',
+        message: 'Catatan wajib diisi jika ada modul yang ditolak.',
+      });
+    }
+
+    for (const item of resolvedItems) {
+      await connection.query(
+        'UPDATE detail_stok_opname SET status_item = ? WHERE id = ?',
+        [item.nextStatus, item.detail.id]
+      );
+    }
+
+    const nextStatusPeriode = ditolakCount > 0 ? 'Ditolak' : 'Disetujui';
+    await connection.query(
+      `UPDATE stok_opname
+       SET status_periode = ?, catatan_penolakan = ?, diverifikasi_oleh = ?, tanggal_verifikasi = NOW()
+       WHERE id = ?`,
+      [
+        nextStatusPeriode,
+        ditolakCount > 0 ? catatanPenolakan.slice(0, 1000) : null,
+        req.user.id,
+        header.id,
+      ]
+    );
+
+    // Saat seluruh periode disetujui, sinkronkan stok_fisik dan status pada tabel modul
+    if (nextStatusPeriode === 'Disetujui') {
+      const modulIds = resolvedItems.map((it) => it.detail.modul_id);
+      const [modulRows] = await connection.query(
+        'SELECT id, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+        [modulIds]
+      );
+      const modulMap = new Map(modulRows.map((m) => [m.id, m]));
+
+      for (const item of resolvedItems) {
+        const targetModul = modulMap.get(item.detail.modul_id);
+        if (!targetModul) continue;
+        if (item.detail.stok_fisik === null || item.detail.stok_fisik === undefined) continue;
+
+        const nextStokFisik = Math.max(0, Number(item.detail.stok_fisik));
+        const nextModulStatus = computeModulStatus(nextStokFisik, targetModul.stok_reserved);
+        await connection.query(
+          'UPDATE modul SET stok_fisik = ?, status = ? WHERE id = ?',
+          [nextStokFisik, nextModulStatus, item.detail.modul_id]
+        );
+      }
+    }
+
+    await connection.commit();
+
+    const updatedPeriod = await loadPeriodData(pool, periode);
+    return res.json({
+      status: 'success',
+      message:
+        nextStatusPeriode === 'Disetujui'
+          ? 'Hasil stok opname berhasil disetujui dan stok modul telah diperbarui!'
+          : 'Hasil verifikasi penolakan berhasil dikirim ke Admin.',
+      data: updatedPeriod,
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error('Verify stok opname error:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Terjadi kesalahan saat menyimpan hasil verifikasi stok opname.',
+    });
+  } finally {
+    connection.release();
+  }
+};
 
 // Cek status pengiriman tidak bisa diubah karena stok opname belum disetujui
 export const getShippingLockStatus = async (executor = pool) => {

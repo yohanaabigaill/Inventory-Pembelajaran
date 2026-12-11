@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS `detail_stok_opname` (
   `status_item` ENUM('Belum Diinput', 'Draf', 'Sudah Diinput', 'Menunggu Verifikasi', 'Disetujui', 'Ditolak') NOT NULL DEFAULT 'Belum Diinput',
   `catatan` VARCHAR(255) DEFAULT NULL,
   FOREIGN KEY (`stok_opname_id`) REFERENCES `stok_opname`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`modul_id`) REFERENCES `modul`(`id`) ON DELETE CASCADE
+  FOREIGN KEY (`modul_id`) REFERENCES `modul`(`id`) ON DELETE RESTRICT
 );
 
 -- 9. TABEL PESANAN (Menampung Data Pembelian, Status, Pengiriman, Invoice & Kwitansi)
