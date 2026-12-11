@@ -1,12 +1,76 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
+const AUTH_STORAGE_KEYS = [
+  'auth_token',
+  'user_id',
+  'user_role',
+  'user_email',
+  'user_name',
+  'user_phone',
+  'role',
+];
+
+function getActiveAuthStorage() {
+  if (typeof window === 'undefined') return null;
+  if (sessionStorage.getItem('auth_token')) return sessionStorage;
+  if (localStorage.getItem('auth_token')) return localStorage;
+  return null;
+}
+
+export function getAuthToken() {
+  if (typeof window === 'undefined') return null;
+  return sessionStorage.getItem('auth_token') || localStorage.getItem('auth_token');
+}
+
+export function getAuthItem(key) {
+  const storage = getActiveAuthStorage();
+  if (storage) return storage.getItem(key);
+  if (typeof window === 'undefined') return null;
+  return sessionStorage.getItem(key) || localStorage.getItem(key);
+}
+
+export function setAuthSession(token, user = {}, rememberMe = false) {
+  if (typeof window === 'undefined') return;
+  clearAuthSession();
+
+  const storage = rememberMe ? localStorage : sessionStorage;
+  storage.setItem('auth_token', token);
+  if (user.role) storage.setItem('user_role', user.role);
+  if (user.email) storage.setItem('user_email', user.email);
+  storage.setItem('user_name', user.nama || '');
+  if (user.id !== undefined && user.id !== null) {
+    storage.setItem('user_id', String(user.id));
+  }
+  if (user.no_hp) {
+    storage.setItem('user_phone', user.no_hp);
+  }
+}
+
+export function updateAuthUser(user = {}) {
+  const storage = getActiveAuthStorage();
+  if (!storage) return;
+
+  if (user.role !== undefined) storage.setItem('user_role', user.role || '');
+  if (user.email !== undefined) storage.setItem('user_email', user.email || '');
+  if (user.nama !== undefined) storage.setItem('user_name', user.nama || '');
+  if (user.id !== undefined && user.id !== null) {
+    storage.setItem('user_id', String(user.id));
+  }
+  if (user.no_hp !== undefined) {
+    if (user.no_hp) {
+      storage.setItem('user_phone', user.no_hp);
+    } else {
+      storage.removeItem('user_phone');
+    }
+  }
+}
+
 export function clearAuthSession() {
-  localStorage.removeItem('auth_token');
-  localStorage.removeItem('user_id');
-  localStorage.removeItem('user_role');
-  localStorage.removeItem('user_email');
-  localStorage.removeItem('user_name');
-  localStorage.removeItem('user_phone');
+  if (typeof window === 'undefined') return;
+  for (const key of AUTH_STORAGE_KEYS) {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+  }
 }
 
 export function parseJwtPayload(token) {
@@ -35,7 +99,7 @@ export function isTokenValid(token) {
 }
 
 export async function apiRequest(path, options = {}) {
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
@@ -56,10 +120,16 @@ export async function apiRequest(path, options = {}) {
   }
 
   let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
+  let invalidJsonResponse = false;
+  if (response.status !== 204) {
+    const rawText = await response.text();
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        invalidJsonResponse = true;
+      }
+    }
   }
 
   if (!response.ok) {
@@ -73,5 +143,30 @@ export async function apiRequest(path, options = {}) {
     throw err;
   }
 
+  if (invalidJsonResponse) {
+    const err = new Error('Respons server tidak valid (bukan JSON). Pastikan server backend berjalan.');
+    err.status = response.status;
+    throw err;
+  }
+
   return data;
+}
+
+export async function addOrderItemsToKeranjang(items = []) {
+  const addedIds = [];
+  for (const item of items) {
+    const modulId = Number(item?.modul_id ?? item?.id);
+    const jumlah = Math.max(1, Number(item?.qty ?? item?.jumlah ?? 1));
+    if (!Number.isInteger(modulId) || modulId <= 0) continue;
+    try {
+      await apiRequest('/api/keranjang', {
+        method: 'POST',
+        body: JSON.stringify({ modul_id: modulId, jumlah }),
+      });
+      addedIds.push(modulId);
+    } catch {
+      // Lewati item yang gagal ditambahkan agar item lain tetap diproses
+    }
+  }
+  return addedIds;
 }

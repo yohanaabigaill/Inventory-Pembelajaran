@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import logoRsq from '../assets/logo rsq.jpeg';
+import { clearAuthSession, getAuthItem, updateAuthUser } from '../utils/api';
 
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
@@ -22,7 +23,7 @@ export default function Sidebar({
 }) {
   const navigate = useNavigate();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const currentRole = localStorage.getItem('user_role') || role;
+  const currentRole = getAuthItem('user_role') || role;
   const isSuperAdmin = currentRole === 'super_admin' || currentRole === 'SUPER ADMIN' || currentRole === 'superadmin';
   const isSantri = currentRole === 'santri' || currentRole === 'SANTRI' || role === 'santri';
 
@@ -169,7 +170,7 @@ export default function Sidebar({
             }}
             onClick={() => {
               try {
-                localStorage.setItem('user_role', currentRole);
+                updateAuthUser({ role: currentRole });
               } catch (e) {}
               navigate('/profil', { state: { role: currentRole } });
               onClose();
@@ -231,12 +232,7 @@ export default function Sidebar({
                 type="button"
                 onClick={() => {
                   setShowLogoutModal(false);
-                  localStorage.removeItem('auth_token');
-                  localStorage.removeItem('user_id');
-                  localStorage.removeItem('user_role');
-                  localStorage.removeItem('user_email');
-                  localStorage.removeItem('user_name');
-                  localStorage.removeItem('user_phone');
+                  clearAuthSession();
                   navigate('/login');
                 }}
                 className="btn-danger-red"

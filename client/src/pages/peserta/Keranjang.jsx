@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { getStoredModuls, getStokTersedia } from '../../utils/stockManager';
+import { apiRequest } from '../../utils/api';
 
 // Icons
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
@@ -11,20 +11,27 @@ import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCartOutlined';
 import { Checkbox } from '@mui/material';
 
+const MAX_PO_QTY = 100;
+const isPoItem = (item) => !!item?.isPo || (item?.stok !== undefined && Number(item.stok) <= 0);
+const getMaxQty = (item) => (isPoItem(item) ? MAX_PO_QTY : Math.max(1, Number(item?.stok) || 1));
+
 export default function Keranjang() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   // State keranjang
-  const [cartItems, setCartItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('inventory_rsq_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch (e) {
-      return [];
-    }
-  });
-
+  const [cartItems, setCartItems] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [isMutating, setIsMutating] = useState(false);
+  const [updatingIds, setUpdatingIds] = useState({});
+  const [failedCovers, setFailedCovers] = useState({});
+  const serverQtyRef = useRef({});
+  const inFlightSyncRef = useRef({});
+  const syncSeqRef = useRef({});
+  const qtyDebounceTimersRef = useRef({});
+  const appliedPrecheckRef = useRef(false);
 
   // Toast
   const [notification, setNotification] = useState(null);
@@ -38,34 +45,68 @@ export default function Keranjang() {
     }, 3200);
   };
 
-  // Sinkronisasi data stok terbaru dari stock manager
-  useEffect(() => {
-    const liveModuls = getStoredModuls();
-    setCartItems((prev) => {
-      let changed = false;
-      const updated = prev.map((item) => {
-        const live = liveModuls.find((m) => m.id === item.id);
-        if (!live) return item;
-        const liveTersedia = getStokTersedia(live);
-        const isPo = liveTersedia === 0;
-        if (item.isPo !== isPo || item.stok !== liveTersedia) {
-          changed = true;
-          return { ...item, isPo, stok: liveTersedia };
-        }
-        return item;
-      });
-      return changed ? updated : prev;
+  const syncServerQtySnapshot = (items = []) => {
+    const nextMap = {};
+    items.forEach((it) => {
+      nextMap[it.id] = Number(it.qty) || 1;
     });
-  }, []);
+    serverQtyRef.current = nextMap;
+  };
 
-  // Simpan ke localStorage
-  useEffect(() => {
+  const mergeWithCheckedState = (serverItems, prevItems = []) => {
+    const checkedIds = new Set(prevItems.filter((it) => it.checked).map((it) => it.id));
+    const list = Array.isArray(serverItems) ? serverItems : [];
+    syncServerQtySnapshot(list);
+    return list.map((it) => ({
+      ...it,
+      checked: checkedIds.has(it.id),
+    }));
+  };
+
+  // Ambil data keranjang dari backend
+  const loadCart = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError('');
     try {
-      localStorage.setItem('inventory_rsq_cart', JSON.stringify(cartItems));
-    } catch (e) {
-      console.error('Gagal menyimpan keranjang:', e);
+      const res = await apiRequest('/api/keranjang');
+      const serverItems = Array.isArray(res?.data) ? res.data : [];
+      syncServerQtySnapshot(serverItems);
+
+      let initialCheckedIds = new Set();
+      if (!appliedPrecheckRef.current && Array.isArray(location.state?.precheckedIds) && location.state.precheckedIds.length > 0) {
+        appliedPrecheckRef.current = true;
+        const requestedSet = new Set(location.state.precheckedIds.map((id) => Number(id)));
+        const matchedItems = serverItems.filter((it) => requestedSet.has(Number(it.id)));
+        if (matchedItems.length > 0) {
+          const targetIsPo = isPoItem(matchedItems[0]);
+          matchedItems
+            .filter((it) => isPoItem(it) === targetIsPo)
+            .forEach((it) => initialCheckedIds.add(it.id));
+        }
+      }
+
+      setCartItems(
+        serverItems.map((it) => ({
+          ...it,
+          checked: initialCheckedIds.has(it.id),
+        }))
+      );
+    } catch (err) {
+      setFetchError(err.message || 'Gagal memuat keranjang belanja.');
+    } finally {
+      setIsLoading(false);
     }
-  }, [cartItems]);
+  }, [location.state]);
+
+  useEffect(() => {
+    loadCart();
+
+    return () => {
+      if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
+      Object.values(qtyDebounceTimersRef.current).forEach((timerId) => clearTimeout(timerId));
+      qtyDebounceTimersRef.current = {};
+    };
+  }, [loadCart]);
 
   const formatRupiah = (number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -84,67 +125,291 @@ export default function Keranjang() {
   );
 
   const isAllChecked = cartItems.length > 0 && cartItems.every((item) => item.checked);
+  const isSomeChecked = checkedItems.length > 0 && !isAllChecked;
 
-  // Toggle centang item
+  // Toggle centang item (pisahkan Ready Stock vs Pre-Order)
   const handleToggleItemCheck = (modulId, checked) => {
+    const targetItem = cartItems.find((item) => item.id === modulId);
+    if (!targetItem) return;
+
+    const nextChecked = typeof checked === 'boolean' ? checked : !targetItem.checked;
+    if (nextChecked && checkedItems.length > 0) {
+      const activeIsPo = isPoItem(checkedItems[0]);
+      if (isPoItem(targetItem) !== activeIsPo) {
+        showToast('Modul Ready Stock dan Pre-Order (PO) harus di-checkout secara terpisah.', 'error');
+        return;
+      }
+    }
+
     setCartItems((prev) =>
-      prev.map((item) =>
-        item.id === modulId
-          ? { ...item, checked: typeof checked === 'boolean' ? checked : !item.checked }
-          : item
-      )
+      prev.map((item) => (item.id === modulId ? { ...item, checked: nextChecked } : item))
     );
   };
 
-  // Toggle pilih semua
+  // Toggle pilih semua (mengikuti kelompok Ready Stock atau PO jika keranjang campuran)
   const handleToggleSelectAll = (checked) => {
-    const nextVal = typeof checked === 'boolean' ? checked : !isAllChecked;
-    setCartItems((prev) => prev.map((item) => ({ ...item, checked: nextVal })));
+    const hasReady = cartItems.some((item) => !isPoItem(item));
+    const hasPo = cartItems.some((item) => isPoItem(item));
+
+    if (!hasReady || !hasPo) {
+      const nextVal = typeof checked === 'boolean' ? checked : !isAllChecked;
+      setCartItems((prev) => prev.map((item) => ({ ...item, checked: nextVal })));
+      return;
+    }
+
+    if (checkedItems.length > 0 && checked === false) {
+      setCartItems((prev) => prev.map((item) => ({ ...item, checked: false })));
+      return;
+    }
+
+    const targetIsPo = checkedItems.length > 0 ? isPoItem(checkedItems[0]) : false;
+    const sameTypeItems = cartItems.filter((item) => isPoItem(item) === targetIsPo);
+    const allSameTypeChecked = sameTypeItems.every((item) => item.checked);
+
+    if (allSameTypeChecked) {
+      setCartItems((prev) => prev.map((item) => ({ ...item, checked: false })));
+      return;
+    }
+
+    setCartItems((prev) =>
+      prev.map((item) => ({
+        ...item,
+        checked: isPoItem(item) === targetIsPo,
+      }))
+    );
+    showToast('Modul Ready Stock dan Pre-Order (PO) harus di-checkout secara terpisah.', 'error');
   };
 
-  // Update qty
-  const handleUpdateCartQty = (modulId, newQty) => {
-    setCartItems((prev) => {
-      return prev.map((item) => {
-        if (item.id === modulId) {
-          if (newQty === '') {
-            return { ...item, qty: '' };
-          }
-          const parsed = Number(newQty);
-          const isPoItem = !!item.isPo || (item.stok !== undefined && item.stok <= 0);
-          if (!isPoItem && item.stok > 0 && parsed > item.stok) {
-            showToast('Jumlah melebihi sisa stok', 'error');
-          }
-          const clamped = isPoItem ? Math.max(1, parsed || 1) : Math.max(1, Math.min(parsed, item.stok || 999));
-          return { ...item, qty: clamped, isPo: isPoItem };
+  const syncCartQtyToServer = (modulId, targetQty) => {
+    const reqSeq = (syncSeqRef.current[modulId] || 0) + 1;
+    syncSeqRef.current[modulId] = reqSeq;
+    setUpdatingIds((prev) => ({ ...prev, [modulId]: true }));
+
+    const promise = (async () => {
+      try {
+        const res = await apiRequest(`/api/keranjang/${modulId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ jumlah: targetQty }),
+        });
+        if (syncSeqRef.current[modulId] !== reqSeq) {
+          return null;
         }
-        return item;
-      });
-    });
+        if (Array.isArray(res?.data)) {
+          setCartItems((prev) => mergeWithCheckedState(res.data, prev));
+          return res.data;
+        }
+        serverQtyRef.current[modulId] = targetQty;
+        return null;
+      } catch (err) {
+        if (syncSeqRef.current[modulId] !== reqSeq) {
+          return null;
+        }
+        showToast(err.message || 'Gagal memperbarui jumlah keranjang.', 'error');
+        try {
+          const refreshRes = await apiRequest('/api/keranjang');
+          if (syncSeqRef.current[modulId] === reqSeq && Array.isArray(refreshRes?.data)) {
+            setCartItems((prev) => mergeWithCheckedState(refreshRes.data, prev));
+          }
+        } catch {
+        }
+        return null;
+      } finally {
+        if (syncSeqRef.current[modulId] === reqSeq) {
+          delete inFlightSyncRef.current[modulId];
+          setUpdatingIds((prev) => {
+            const next = { ...prev };
+            delete next[modulId];
+            return next;
+          });
+        }
+      }
+    })();
+
+    inFlightSyncRef.current[modulId] = promise;
+    return promise;
+  };
+
+  const clearQtyDebounce = (modulId) => {
+    if (qtyDebounceTimersRef.current[modulId]) {
+      clearTimeout(qtyDebounceTimersRef.current[modulId]);
+      delete qtyDebounceTimersRef.current[modulId];
+    }
+  };
+
+  // Update qty (jika syncServer = true langsung kirim ke backend; jika false pakai auto-save debounce 500ms)
+  const handleUpdateCartQty = (modulId, newQty, syncServer = true) => {
+    if (syncServer && updatingIds[modulId]) return;
+    const currentItem = cartItems.find((it) => it.id === modulId);
+    if (!currentItem) return;
+
+    clearQtyDebounce(modulId);
+
+    if (newQty === '') {
+      setCartItems((prev) =>
+        prev.map((item) => (item.id === modulId ? { ...item, qty: '' } : item))
+      );
+      return;
+    }
+
+    const parsed = Number(newQty);
+    if (parsed < 1 && Number(currentItem.qty) === 1) {
+      return;
+    }
+
+    const po = isPoItem(currentItem);
+    const maxQty = getMaxQty(currentItem);
+    if (!po && currentItem.stok > 0 && parsed > currentItem.stok) {
+      showToast('Jumlah melebihi sisa stok', 'error');
+    } else if (po && parsed > MAX_PO_QTY) {
+      showToast(`Maksimal pemesanan Pre-Order adalah ${MAX_PO_QTY} per modul.`, 'error');
+    }
+
+    const clamped = Math.max(1, Math.min(parsed || 1, maxQty));
+
+    setCartItems((prev) =>
+      prev.map((item) =>
+        item.id === modulId ? { ...item, qty: clamped, isPo: po } : item
+      )
+    );
+
+    if (syncServer) {
+      syncCartQtyToServer(modulId, clamped);
+    } else if (Number(serverQtyRef.current[modulId]) !== clamped) {
+      qtyDebounceTimersRef.current[modulId] = setTimeout(() => {
+        delete qtyDebounceTimersRef.current[modulId];
+        syncCartQtyToServer(modulId, clamped);
+      }, 500);
+    }
   };
 
   // Hapus satu item
-  const handleRemoveFromCart = (modulId) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== modulId));
-    showToast('Modul berhasil dihapus dari keranjang');
+  const handleRemoveFromCart = async (modulId) => {
+    if (isMutating) return;
+    clearQtyDebounce(modulId);
+    syncSeqRef.current[modulId] = (syncSeqRef.current[modulId] || 0) + 1;
+    delete inFlightSyncRef.current[modulId];
+    setUpdatingIds((prev) => {
+      const next = { ...prev };
+      delete next[modulId];
+      return next;
+    });
+
+    setIsMutating(true);
+    try {
+      const res = await apiRequest(`/api/keranjang/${modulId}`, {
+        method: 'DELETE',
+      });
+      if (Array.isArray(res?.data)) {
+        setCartItems((prev) => mergeWithCheckedState(res.data, prev));
+      } else {
+        setCartItems((prev) => prev.filter((item) => item.id !== modulId));
+      }
+      showToast(res?.message || 'Modul berhasil dihapus dari keranjang');
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus modul dari keranjang.', 'error');
+    } finally {
+      setIsMutating(false);
+    }
   };
 
   // Hapus item terpilih
-  const handleRemoveSelected = () => {
-    if (checkedItems.length === 0) return;
-    setCartItems((prev) => prev.filter((item) => !item.checked));
-    showToast(`${checkedItems.length} modul terpilih dihapus dari keranjang`);
+  const handleRemoveSelected = async () => {
+    if (checkedItems.length === 0 || isMutating) return;
+    const modulIds = checkedItems.map((it) => it.id);
+    modulIds.forEach((id) => {
+      clearQtyDebounce(id);
+      syncSeqRef.current[id] = (syncSeqRef.current[id] || 0) + 1;
+      delete inFlightSyncRef.current[id];
+    });
+    setUpdatingIds((prev) => {
+      const next = { ...prev };
+      modulIds.forEach((id) => delete next[id]);
+      return next;
+    });
+
+    setIsMutating(true);
+    try {
+      const res = await apiRequest('/api/keranjang/hapus-massal', {
+        method: 'POST',
+        body: JSON.stringify({ modul_ids: modulIds }),
+      });
+      if (Array.isArray(res?.data)) {
+        setCartItems((prev) => mergeWithCheckedState(res.data, prev));
+      } else {
+        setCartItems((prev) => prev.filter((item) => !item.checked));
+      }
+      showToast(res?.message || `${checkedItems.length} modul terpilih dihapus dari keranjang`);
+    } catch (err) {
+      showToast(err.message || 'Gagal menghapus modul terpilih.', 'error');
+    } finally {
+      setIsMutating(false);
+    }
   };
 
-  // Buka checkout 
-  const handleProceedToCheckout = () => {
+  // Buka checkout (pastikan perubahan qty tersimpan ke server & tidak campur Ready + PO)
+  const handleProceedToCheckout = async () => {
     if (checkedItems.length === 0) {
       showToast('Pilih setidaknya 1 modul untuk checkout', 'error');
       return;
     }
+
+    if (isMutating) return;
+
+    const hasReady = checkedItems.some((it) => !isPoItem(it));
+    const hasPo = checkedItems.some((it) => isPoItem(it));
+    if (hasReady && hasPo) {
+      showToast('Modul Ready Stock dan Pre-Order (PO) harus di-checkout secara terpisah.', 'error');
+      return;
+    }
+
+    Object.keys(qtyDebounceTimersRef.current).forEach(clearQtyDebounce);
+
+    let latestServerCart = null;
+    const pendingPromises = Object.values(inFlightSyncRef.current);
+    if (pendingPromises.length > 0) {
+      setIsMutating(true);
+      try {
+        const results = await Promise.all(pendingPromises);
+        for (const resArr of results) {
+          if (Array.isArray(resArr)) latestServerCart = resArr;
+        }
+      } finally {
+        setIsMutating(false);
+      }
+    }
+
+    let itemsForCheckout = checkedItems.map((it) => {
+      const maxQty = getMaxQty(it);
+      const safeQty = Math.max(1, Math.min(Number(it.qty) || 1, maxQty));
+      return { ...it, qty: safeQty };
+    });
+
+    const dirtyItems = itemsForCheckout.filter(
+      (it) => Number(serverQtyRef.current[it.id]) !== Number(it.qty)
+    );
+
+    if (dirtyItems.length > 0) {
+      setIsMutating(true);
+      try {
+        for (const dirty of dirtyItems) {
+          const updated = await syncCartQtyToServer(dirty.id, dirty.qty);
+          if (Array.isArray(updated)) {
+            latestServerCart = updated;
+          }
+        }
+      } finally {
+        setIsMutating(false);
+      }
+    }
+
+    if (Array.isArray(latestServerCart)) {
+      const checkedSet = new Set(itemsForCheckout.map((it) => it.id));
+      itemsForCheckout = latestServerCart.filter((it) => checkedSet.has(it.id));
+    }
+
     navigate('/checkout', {
       state: {
-        items: checkedItems,
+        items: itemsForCheckout,
         canEditQty: false,
         from: 'keranjang'
       }
@@ -199,7 +464,29 @@ export default function Keranjang() {
             </button>
           </div>
 
-          {cartItems.length === 0 ? (
+          {isLoading ? (
+            <div style={styles.emptyCartBox}>
+              <p style={{ margin: 0, fontSize: '14px', fontWeight: '600', color: '#475569' }}>
+                Memuat keranjang belanja...
+              </p>
+            </div>
+          ) : fetchError ? (
+            <div style={styles.emptyCartBox}>
+              <div style={{ ...styles.emptyCartIconWrap, backgroundColor: '#fef2f2' }}>
+                <ErrorOutlineOutlinedIcon sx={{ fontSize: 48, color: '#dc2626' }} />
+              </div>
+              <h3 style={{ ...styles.emptyCartTitle, color: '#dc2626' }}>Gagal Memuat Keranjang</h3>
+              <p style={styles.emptyCartDesc}>{fetchError}</p>
+              <button
+                type="button"
+                onClick={loadCart}
+                className="btn-primary-green"
+                style={styles.btnMulaiBelanja}
+              >
+                Coba Lagi
+              </button>
+            </div>
+          ) : cartItems.length === 0 ? (
             /* Keranjang kosong */
             <div style={styles.emptyCartBox}>
               <div style={styles.emptyCartIconWrap}>
@@ -229,10 +516,12 @@ export default function Keranjang() {
                       <Checkbox
                         size="small"
                         checked={isAllChecked}
+                        indeterminate={isSomeChecked}
                         onChange={(e) => handleToggleSelectAll(e.target.checked)}
                         sx={{
                           color: '#23573c',
                           '&.Mui-checked': { color: '#23573c' },
+                          '&.MuiCheckbox-indeterminate': { color: '#23573c' },
                           padding: '4px'
                         }}
                       />
@@ -281,7 +570,21 @@ export default function Keranjang() {
 
                         {/* Info modul */}
                         <div className="cart-col-modul" style={styles.colModul}>
-                          <img src={item.cover} alt={item.nama} className="cart-item-thumb" style={styles.itemThumb} />
+                          {item.cover && !failedCovers[item.id] ? (
+                            <img
+                              src={item.cover}
+                              alt={item.nama}
+                              className="cart-item-thumb"
+                              style={styles.itemThumb}
+                              onError={() =>
+                                setFailedCovers((prev) => ({ ...prev, [item.id]: true }))
+                              }
+                            />
+                          ) : (
+                            <div className="cart-item-thumb" style={styles.itemThumbFallback}>
+                              Belum ada foto
+                            </div>
+                          )}
                           <div style={styles.itemDetailWrap}>
                             <span style={styles.itemKategori}>{item.kategori}</span>
                             <h4 style={styles.itemTitle}>{item.nama}</h4>
@@ -305,11 +608,16 @@ export default function Keranjang() {
                           <div style={styles.stepperContainer}>
                             <button
                               type="button"
+                              disabled={!!updatingIds[item.id] || Number(item.qty) <= 1}
                               onClick={() =>
                                 handleUpdateCartQty(item.id, (Number(item.qty) || 1) - 1)
                               }
                               className="btn-stepper-qty"
-                              style={styles.btnStepper}
+                              style={{
+                                ...styles.btnStepper,
+                                opacity: (!!updatingIds[item.id] || Number(item.qty) <= 1) ? 0.35 : 1,
+                                cursor: (!!updatingIds[item.id] || Number(item.qty) <= 1) ? 'not-allowed' : 'pointer'
+                              }}
                               aria-label="Kurangi"
                             >
                               -
@@ -323,23 +631,40 @@ export default function Keranjang() {
                                 const val = e.target.value.replace(/[^0-9]/g, '');
                                 handleUpdateCartQty(
                                   item.id,
-                                  val === '' ? '' : parseInt(val, 10)
+                                  val === '' ? '' : parseInt(val, 10),
+                                  false
                                 );
                               }}
-                              onBlur={() => {
-                                if (!item.qty || Number(item.qty) < 1) {
-                                  handleUpdateCartQty(item.id, 1);
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.currentTarget.blur();
                                 }
+                              }}
+                              onBlur={() => {
+                                clearQtyDebounce(item.id);
+                                const target = !item.qty || Number(item.qty) < 1 ? 1 : Number(item.qty);
+                                const clampedTarget = Math.max(1, Math.min(target, getMaxQty(item)));
+                                if (Number(serverQtyRef.current[item.id]) === clampedTarget && item.qty === clampedTarget) {
+                                  return;
+                                }
+                                handleUpdateCartQty(item.id, clampedTarget, true);
                               }}
                               style={styles.stepperInput}
                               aria-label="Jumlah"
                             />
                             <button
                               type="button"
+                              disabled={!!updatingIds[item.id]}
                               onClick={() => {
-                                const isPoItem = !!item.isPo || (item.stok !== undefined && item.stok <= 0);
-                                if (!isPoItem && item.stok > 0 && Number(item.qty) >= item.stok) {
-                                  showToast('Jumlah melebihi sisa stok', 'error');
+                                const po = isPoItem(item);
+                                const maxQty = getMaxQty(item);
+                                if (Number(item.qty) >= maxQty) {
+                                  showToast(
+                                    po
+                                      ? `Maksimal pemesanan Pre-Order adalah ${MAX_PO_QTY} per modul.`
+                                      : 'Jumlah melebihi sisa stok',
+                                    'error'
+                                  );
                                   return;
                                 }
                                 handleUpdateCartQty(item.id, (Number(item.qty) || 0) + 1);
@@ -347,9 +672,8 @@ export default function Keranjang() {
                               className="btn-stepper-qty"
                               style={{
                                 ...styles.btnStepper,
-                                opacity: (!item.isPo && item.stok > 0 && Number(item.qty) >= item.stok) ? 0.35 : 1,
-                                cursor:
-                                  (!item.isPo && item.stok > 0 && Number(item.qty) >= item.stok) ? 'not-allowed' : 'pointer'
+                                opacity: (!!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 0.35 : 1,
+                                cursor: (!!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 'not-allowed' : 'pointer'
                               }}
                               aria-label="Tambah"
                             >
@@ -411,9 +735,14 @@ export default function Keranjang() {
                   <button
                     id="btn-checkout-page"
                     type="button"
+                    disabled={isMutating}
                     onClick={handleProceedToCheckout}
                     className="btn-checkout"
-                    style={styles.btnCheckout}
+                    style={{
+                      ...styles.btnCheckout,
+                      opacity: isMutating ? 0.6 : 1,
+                      cursor: isMutating ? 'not-allowed' : 'pointer'
+                    }}
                   >
                     <span>Checkout ({checkedCount})</span>
                   </button>
@@ -440,7 +769,7 @@ const styles = {
     flexDirection: 'column',
     minWidth: 0,
     width: '100%',
-    overflowX: 'hidden',
+    overflowX: 'clip',
     backgroundColor: '#f8faf9'
   },
   contentBody: {
@@ -478,7 +807,7 @@ const styles = {
     borderRadius: '16px',
     border: '1px solid #e2e8f0',
     boxShadow: '0 2px 8px rgba(0,0,0,0.02)',
-    overflow: 'hidden',
+    overflow: 'clip',
     minWidth: 0,
     width: '100%',
     boxSizing: 'border-box'
@@ -563,6 +892,23 @@ const styles = {
     borderRadius: '6px',
     objectFit: 'cover',
     boxShadow: '0 2px 6px rgba(0,0,0,0.08)',
+    flexShrink: 0
+  },
+  itemThumbFallback: {
+    width: '52px',
+    height: '72px',
+    borderRadius: '6px',
+    backgroundColor: '#f1f5f9',
+    border: '1px solid #e2e8f0',
+    color: '#64748b',
+    fontSize: '9.5px',
+    fontWeight: '600',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    textAlign: 'center',
+    padding: '4px',
+    boxSizing: 'border-box',
     flexShrink: 0
   },
   itemDetailWrap: {

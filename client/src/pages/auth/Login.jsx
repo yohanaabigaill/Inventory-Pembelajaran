@@ -17,7 +17,7 @@ import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined
 import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
 import ErrorOutlineOutlinedIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import Logo from "../../components/Logo";
-import { apiRequest } from "../../utils/api";
+import { apiRequest, setAuthSession } from "../../utils/api";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -65,16 +65,7 @@ export default function Login() {
         body: JSON.stringify({ email: trimmedEmail, password, rememberMe }),
       });
 
-      localStorage.setItem("auth_token", data.token);
-      localStorage.setItem("user_role", data.user.role);
-      localStorage.setItem("user_email", data.user.email);
-      localStorage.setItem("user_name", data.user.nama || "");
-      localStorage.setItem("user_id", String(data.user.id));
-      if (data.user.no_hp) {
-        localStorage.setItem("user_phone", data.user.no_hp);
-      } else {
-        localStorage.removeItem("user_phone");
-      }
+      setAuthSession(data.token, data.user, rememberMe);
 
       setToast(data.message || "Berhasil masuk!");
       const targetRoute =

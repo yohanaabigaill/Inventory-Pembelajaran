@@ -355,6 +355,14 @@ export const updateModul = async (req, res) => {
       [judulModul, jenisId, hpp, hargaJual, status, nextCover, id]
     );
 
+    // Sinkronkan subtotal di keranjang santri dengan harga jual terbaru
+    await pool.query(
+      `UPDATE keranjang
+       SET subtotal = LEAST(2147483647, CAST(jumlah AS UNSIGNED) * CAST(? AS UNSIGNED))
+       WHERE modul_id = ?`,
+      [hargaJual, id]
+    );
+
     if (uploadedCoverPath && existingModul.cover && existingModul.cover !== uploadedCoverPath) {
       removeLocalUploadFile(existingModul.cover);
     }

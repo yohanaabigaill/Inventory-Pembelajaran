@@ -1,23 +1,36 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { apiRequest, clearAuthSession, isTokenValid, parseJwtPayload } from '../utils/api';
+import {
+  apiRequest,
+  clearAuthSession,
+  getAuthItem,
+  getAuthToken,
+  isTokenValid,
+  parseJwtPayload,
+  updateAuthUser,
+} from '../utils/api';
+
+let verifiedSessionToken = null;
 
 const getHomePathByRole = (role) =>
   role === 'santri' ? '/katalog-modul' : '/dashboard';
 
 export function ProtectedRoute({ allowedRoles = [], children }) {
   const location = useLocation();
-  const [sessionState, setSessionState] = useState('checking'); // 'checking' | 'valid' | 'expired'
-
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   const payload = parseJwtPayload(token);
   const tokenValid = isTokenValid(token);
-  const role = payload?.role || localStorage.getItem('user_role');
+  const role = payload?.role || getAuthItem('user_role');
+
+  const [sessionState, setSessionState] = useState(() =>
+    token && tokenValid && verifiedSessionToken === token ? 'valid' : 'checking'
+  ); // 'checking' | 'valid' | 'expired'
 
   useEffect(() => {
     let isMounted = true;
 
     if (!token || !tokenValid) {
+      verifiedSessionToken = null;
       if (token) {
         clearAuthSession();
       }
@@ -26,24 +39,27 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
       };
     }
 
+    if (verifiedSessionToken !== token) {
+      setSessionState('checking');
+    }
+
     const verifyWithServer = async () => {
       try {
         const data = await apiRequest('/api/auth/me');
         if (!isMounted) return;
         if (data?.user) {
-          localStorage.setItem('user_role', data.user.role);
-          localStorage.setItem('user_email', data.user.email);
-          localStorage.setItem('user_name', data.user.nama || '');
-          localStorage.setItem('user_id', String(data.user.id));
+          updateAuthUser(data.user);
         }
+        verifiedSessionToken = token;
         setSessionState('valid');
       } catch (err) {
         if (!isMounted) return;
         if (err.status === 401 || err.status === 403 || err.status === 404) {
+          verifiedSessionToken = null;
           clearAuthSession();
           setSessionState('expired');
         } else {
-          setSessionState(isTokenValid(localStorage.getItem('auth_token')) ? 'valid' : 'expired');
+          setSessionState(isTokenValid(getAuthToken()) ? 'valid' : 'expired');
         }
       }
     };
@@ -51,8 +67,9 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     verifyWithServer();
 
     const interval = setInterval(() => {
-      const currentToken = localStorage.getItem('auth_token');
+      const currentToken = getAuthToken();
       if (!isTokenValid(currentToken)) {
+        verifiedSessionToken = null;
         clearAuthSession();
         if (isMounted) setSessionState('expired');
       }
@@ -65,7 +82,26 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
   }, [token, tokenValid, location.pathname]);
 
   if (!token || !tokenValid || sessionState === 'expired') {
-    return <Navigate to="/login" state={{ sessionExpired: Boolean(token) }} replace />;
+    return <Navigate to="/login" state={{ sessionExpired: Boolean(token) || sessionState === 'expired' }} replace />;
+  }
+
+  if (sessionState === 'checking') {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#f8fafc',
+          color: '#475569',
+          fontSize: '14px',
+          fontWeight: '600',
+        }}
+      >
+        Memeriksa sesi login...
+      </div>
+    );
   }
 
   if (allowedRoles.length > 0 && !allowedRoles.includes(role)) {
@@ -76,7 +112,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
 }
 
 export function GuestRoute({ children }) {
-  const token = localStorage.getItem('auth_token');
+  const token = getAuthToken();
   const payload = parseJwtPayload(token);
 
   if (isTokenValid(token) && payload?.role) {
