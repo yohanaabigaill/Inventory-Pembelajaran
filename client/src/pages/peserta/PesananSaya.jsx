@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { addOrderItemsToKeranjang } from '../../utils/api';
 import {
   lepasCadanganStok,
   getSessionOrders,
@@ -526,26 +527,13 @@ export default function PesananSaya() {
   };
 
   // Pesan lagi
-  const handlePesanLagi = (order) => {
-    try {
-      const existingCartStr = localStorage.getItem('inventory_rsq_cart');
-      let cart = existingCartStr ? JSON.parse(existingCartStr) : [];
-
-      order.items.forEach((item) => {
-        const found = cart.find((c) => c.id === item.id);
-        if (found) {
-          found.qty = (found.qty || 1) + item.qty;
-          found.checked = true;
-        } else {
-          cart.push({ ...item, checked: true });
-        }
-      });
-
-      localStorage.setItem('inventory_rsq_cart', JSON.stringify(cart));
-      navigate('/katalog-modul');
-    } catch (e) {
-      navigate('/katalog-modul');
+  const handlePesanLagi = async (order) => {
+    if (!order?.items?.length) {
+      navigate('/keranjang');
+      return;
     }
+    const addedIds = await addOrderItemsToKeranjang(order.items);
+    navigate('/keranjang', { state: { precheckedIds: addedIds } });
   };
 
   return (

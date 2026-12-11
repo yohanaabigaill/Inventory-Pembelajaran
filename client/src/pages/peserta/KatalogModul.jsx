@@ -173,14 +173,7 @@ export default function KatalogModul() {
   const [jenisList, setJenisList] = useState([]);
 
   // Cart State
-  const [cartItems, setCartItems] = useState(() => {
-    try {
-      const saved = localStorage.getItem('inventory_rsq_cart');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [cartItems, setCartItems] = useState([]);
 
   // Toast Notifikasi
   const [notification, setNotification] = useState(null);
@@ -200,13 +193,17 @@ export default function KatalogModul() {
     const loadKatalog = async () => {
       setIsLoading(true);
       try {
-        const [modulRes, jenisRes] = await Promise.all([
+        const [modulRes, jenisRes, cartRes] = await Promise.all([
           apiRequest('/api/modul'),
           apiRequest('/api/jenis-modul'),
+          apiRequest('/api/keranjang').catch(() => null),
         ]);
         if (!isMounted) return;
         setModuls(Array.isArray(modulRes?.data) ? modulRes.data : []);
         setJenisList(Array.isArray(jenisRes?.data) ? jenisRes.data : []);
+        if (Array.isArray(cartRes?.data)) {
+          setCartItems(cartRes.data);
+        }
       } catch (err) {
         if (!isMounted) return;
         showToast(err.message || 'Gagal memuat katalog modul.', 'error');
@@ -230,15 +227,6 @@ export default function KatalogModul() {
     ];
   }, [jenisList]);
 
-  // Simpan keranjang ke localStorage setiap ada perubahan
-  useEffect(() => {
-    try {
-      localStorage.setItem('inventory_rsq_cart', JSON.stringify(cartItems));
-    } catch (e) {
-      console.error('Gagal menyimpan keranjang:', e);
-    }
-  }, [cartItems]);
-
   // Filter modul berdasarkan pencarian, kategori, dan status stok
   const filteredModuls = moduls.filter((item) => {
     const stokTersedia = getStokTersedia(item);
@@ -261,23 +249,31 @@ export default function KatalogModul() {
     }).format(number);
   };
 
-  // Tambah modul ke keranjang 
-  const handleAddToCart = (modul) => {
+  // Tambah modul ke keranjang
+  const handleAddToCart = async (modul) => {
     const stokTersedia = getStokTersedia(modul);
     const isPo = stokTersedia === 0;
 
-    setCartItems((prev) => {
-      const existing = prev.find((item) => item.id === modul.id);
-      if (existing) {
-        const nextQty = isPo ? ((Number(existing.qty) || 0) + 1) : Math.min((Number(existing.qty) || 0) + 1, stokTersedia);
-        return prev.map((item) =>
-          item.id === modul.id ? { ...item, qty: nextQty } : item
-        );
+    try {
+      const res = await apiRequest('/api/keranjang', {
+        method: 'POST',
+        body: JSON.stringify({
+          modul_id: modul.id,
+          jumlah: 1,
+        }),
+      });
+      if (Array.isArray(res?.data)) {
+        setCartItems(res.data);
       }
-      return [...prev, { ...modul, qty: 1, checked: false, isPo, stok: stokTersedia }];
-    });
-
-    showToast(isPo ? 'Modul Pre-Order ditambahkan ke keranjang' : 'Berhasil ditambahkan ke keranjang');
+      showToast(
+        res?.message ||
+          (isPo
+            ? 'Modul Pre-Order ditambahkan ke keranjang'
+            : 'Berhasil ditambahkan ke keranjang')
+      );
+    } catch (err) {
+      showToast(err.message || 'Gagal menambahkan modul ke keranjang.', 'error');
+    }
   };
 
   // Beli Langsung  Menuju ke Halaman Checkout
@@ -503,8 +499,14 @@ export default function KatalogModul() {
         onClick={() => navigate('/keranjang')}
         className="cart-floating-btn"
         style={styles.floatingCartBtn}
+        aria-label="Buka Keranjang Belanja"
       >
         <ShoppingCartOutlinedIcon sx={{ fontSize: 26, color: '#ffffff' }} />
+        {cartItems.length > 0 && (
+          <span style={styles.floatingCartBadge}>
+            {cartItems.length}
+          </span>
+        )}
       </button>
     </div>
   );

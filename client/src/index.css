@@ -1571,7 +1571,7 @@ select option:active {
 
   .cart-table-card {
     border-radius: 14px !important;
-    overflow: hidden !important;
+    overflow: clip !important;
   }
 
   .checkout-page-subtitle {
@@ -1592,7 +1592,7 @@ select option:active {
 
   .cart-table-card {
     border-radius: 12px !important;
-    overflow: hidden !important;
+    overflow: clip !important;
   }
 
   .cart-sticky-footer {

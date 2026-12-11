@@ -189,9 +189,14 @@ export default function Checkout() {
           if (newQty === '') return { ...item, qty: '' };
           const parsed = Number(newQty);
           const isPoItem = !!item.isPo || (item.stok !== undefined && item.stok <= 0);
-          const maxStok = isPoItem ? 999 : (item.stok || 999);
+          const maxStok = isPoItem ? 100 : (item.stok || 100);
           if (parsed > maxStok) {
-            showToast('Jumlah melebihi sisa stok', 'error');
+            showToast(
+              isPoItem
+                ? 'Maksimal pemesanan Pre-Order adalah 100 per modul.'
+                : 'Jumlah melebihi sisa stok',
+              'error'
+            );
           }
           const clamped = Math.max(1, Math.min(parsed, maxStok));
           return { ...item, qty: clamped };
@@ -968,9 +973,14 @@ export default function Checkout() {
                                   type="button"
                                   onClick={() => {
                                     const isPoItem = !!item.isPo || (item.stok !== undefined && item.stok <= 0);
-          const maxStok = isPoItem ? 999 : (item.stok || 999);
+                                    const maxStok = isPoItem ? 100 : (item.stok || 100);
                                     if (Number(item.qty) >= maxStok) {
-                                      showToast('Jumlah melebihi sisa stok', 'error');
+                                      showToast(
+                                        isPoItem
+                                          ? 'Maksimal pemesanan Pre-Order adalah 100 per modul.'
+                                          : 'Jumlah melebihi sisa stok',
+                                        'error'
+                                      );
                                       return;
                                     }
                                     handleUpdateQty(item.id, (Number(item.qty) || 1) + 1);
@@ -978,8 +988,8 @@ export default function Checkout() {
                                   className="btn-stepper-qty"
                                   style={{
                                     ...styles.btnStepper,
-                                    opacity: item.stok && Number(item.qty) >= item.stok ? 0.35 : 1,
-                                    cursor: item.stok && Number(item.qty) >= item.stok ? 'not-allowed' : 'pointer'
+                                    opacity: Number(item.qty) >= ((!!item.isPo || (item.stok !== undefined && item.stok <= 0)) ? 100 : (item.stok || 100)) ? 0.35 : 1,
+                                    cursor: Number(item.qty) >= ((!!item.isPo || (item.stok !== undefined && item.stok <= 0)) ? 100 : (item.stok || 100)) ? 'not-allowed' : 'pointer'
                                   }}
                                   aria-label="Tambah"
                                 >

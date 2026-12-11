@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { addOrderItemsToKeranjang } from '../../utils/api';
 
 // Icons
 import ArrowBackOutlinedIcon from '@mui/icons-material/ArrowBackOutlined';
@@ -603,27 +604,10 @@ export default function DetailPesanan() {
     }, 350);
   };
 
-  const handlePesanLagi = () => {
-    if (!order || !order.items) return;
-    try {
-      const savedCart = localStorage.getItem('inventory_rsq_cart');
-      const cart = savedCart ? JSON.parse(savedCart) : [];
-
-      order.items.forEach((item) => {
-        const found = cart.find((c) => c.id === item.id);
-        if (found) {
-          found.qty = (found.qty || 1) + item.qty;
-          found.checked = true;
-        } else {
-          cart.push({ ...item, checked: true });
-        }
-      });
-
-      localStorage.setItem('inventory_rsq_cart', JSON.stringify(cart));
-      navigate('/katalog-modul');
-    } catch (e) {
-      navigate('/katalog-modul');
-    }
+  const handlePesanLagi = async () => {
+    if (!order || !order.items?.length) return;
+    const addedIds = await addOrderItemsToKeranjang(order.items);
+    navigate('/keranjang', { state: { precheckedIds: addedIds } });
   };
 
   const handleKembaliKePesanan = () => {

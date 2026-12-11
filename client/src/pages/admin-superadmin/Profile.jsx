@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import { apiRequest } from '../../utils/api';
+import { apiRequest, getAuthItem, updateAuthUser } from '../../utils/api';
 
 // Icons
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
@@ -24,7 +24,7 @@ export default function Profile() {
   // Ambil role yang sedang aktif
   const location = useLocation();
   const passedRole = location.state?.role;
-  const storedRole = localStorage.getItem('user_role') || localStorage.getItem('role');
+  const storedRole = getAuthItem('user_role') || getAuthItem('role');
   const [activeRole, setActiveRole] = useState(storedRole || passedRole || 'admin');
 
   // Validasi role untuk menentukan tampilan profil
@@ -32,9 +32,9 @@ export default function Profile() {
   const isSantri = activeRole === 'santri' || activeRole === 'SANTRI';
 
   // Role, Inisial Icon, Email & Nama
-  const storedEmail = localStorage.getItem('user_email');
-  const storedName = localStorage.getItem('user_name');
-  const storedPhone = localStorage.getItem('user_phone');
+  const storedEmail = getAuthItem('user_email');
+  const storedName = getAuthItem('user_name');
+  const storedPhone = getAuthItem('user_phone');
   const roleDisplay = isSuperAdmin ? 'Super Admin' : isSantri ? 'Santri' : 'Admin';
   const defaultEmail = storedEmail || (isSuperAdmin ? 'superadmin@gmail.com' : isSantri ? 'ririn@gmail.com' : 'admin@gmail.com');
   const defaultName = storedName || '';
@@ -92,10 +92,12 @@ export default function Profile() {
         setEditPhotoFile(null);
         setRemovePhoto(false);
 
-        localStorage.setItem('user_role', nextRole);
-        localStorage.setItem('user_email', nextEmail);
-        localStorage.setItem('user_name', nextName);
-        localStorage.setItem('user_phone', nextPhone);
+        updateAuthUser({
+          role: nextRole,
+          email: nextEmail,
+          nama: nextName,
+          no_hp: nextPhone,
+        });
       } catch (err) {
         if (!isMounted) return;
         showToast(err.message || 'Gagal memuat data profil.', 'error');
@@ -322,8 +324,10 @@ export default function Profile() {
         setEditAddress(nextAddress);
         setEditPhoto(nextPhoto);
 
-        localStorage.setItem('user_name', nextName);
-        localStorage.setItem('user_phone', nextPhone);
+        updateAuthUser({
+          nama: nextName,
+          no_hp: nextPhone,
+        });
       }
 
       setEditPhotoFile(null);
