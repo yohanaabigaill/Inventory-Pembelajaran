@@ -108,6 +108,16 @@ const parsePositiveId = (rawId) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
+const formatDisplayDate = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+};
+
 const formatDisplayDateTime = (value) => {
   if (!value) return '';
   const d = new Date(value);
@@ -133,14 +143,12 @@ const formatReceiptDateTime = (value) => {
 const computeDisplayStatus = (row) => {
   const bayar = row.status_pembayaran;
   const kirim = row.status_pengiriman;
-  if (['Dibatalkan', 'Kedaluwarsa', 'Ditolak', 'Belum Bayar', 'Menunggu Verifikasi'].includes(bayar)) {
+  if (['Dibatalkan', 'Kedaluwarsa', 'Ditolak', 'Belum Bayar'].includes(bayar)) {
     return bayar;
   }
-  if (bayar === 'Disetujui') {
-    if (kirim === 'Selesai') return 'Selesai';
-    if (kirim === 'Dikirim') return 'Dikirim';
-    return 'Perlu Dikirim';
-  }
+  if (kirim === 'Selesai') return 'Selesai';
+  if (kirim === 'Dikirim') return 'Dikirim';
+  if (bayar === 'Disetujui') return 'Perlu Dikirim';
   return bayar || 'Menunggu Verifikasi';
 };
 
@@ -166,7 +174,7 @@ const getStatusColors = (status) => {
   }
 };
 
-const buildOrderWhereByParam = (rawParam) => {
+export const buildOrderWhereByParam = (rawParam) => {
   const raw = String(rawParam ?? '').trim();
   const numericId = parsePositiveId(raw);
   if (numericId) {
@@ -283,7 +291,7 @@ export const expireOverdueOrders = async (userId = null) => {
   }
 };
 
-const formatOrderRows = async (executor, orderRows) => {
+export const formatOrderRows = async (executor, orderRows) => {
   if (!orderRows || orderRows.length === 0) return [];
 
   const orderIds = orderRows.map((o) => o.id);
@@ -430,7 +438,7 @@ const formatOrderRows = async (executor, orderRows) => {
       tanggalPembayaran: formatDisplayDateTime(row.tanggal_pembayaran),
       tanggalVerifikasi: formatDisplayDateTime(row.tanggal_verifikasi),
       tanggalSampai: formatDisplayDateTime(row.tanggal_sampai),
-      tanggalKirim: row.tanggal_kirim || null,
+      tanggalKirim: formatDisplayDate(row.tanggal_kirim),
       biayaKirim: ongkir,
       ongkir,
       subtotalModul,
@@ -455,8 +463,8 @@ const loadSingleOrderForUser = async (executor, orderParam, userId) => {
 };
 
 const generateNomorPesanan = () => {
-  const tsPart = Date.now().toString().slice(-8);
-  const randPart = String(Math.floor(Math.random() * 100)).padStart(2, '0');
+  const tsPart = Date.now().toString().slice(-6);
+  const randPart = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
   return `ORD-${tsPart}${randPart}`;
 };
 
@@ -641,46 +649,62 @@ export const createPesanan = async (req, res) => {
 
     const tipePesanan = hasPo ? 'Pre-Order' : 'Ready Stock';
     const totalHarga = subtotalModul + ongkir;
+    const isCodUstazah = metodePengiriman === 'Titip ke Ustazah' && metodePembayaran === 'Tunai';
     const initialStatusPembayaran =
       metodePembayaran === 'Tunai'
         ? 'Menunggu Verifikasi'
         : proofForDb
           ? 'Menunggu Verifikasi'
           : 'Belum Bayar';
+    const initialStatusPengiriman = isCodUstazah ? 'Perlu Dikirim' : null;
 
-    const nomorPesanan = generateNomorPesanan();
-    const suffix = nomorPesanan.replace(/^ORD-/, '');
-    const nomorInvoice = `INV/${suffix}`;
+    let pesananId = null;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const nomorPesanan = generateNomorPesanan();
+      const suffix = nomorPesanan.replace(/^ORD-/, '');
+      const nomorInvoice = `INV/${suffix}`;
 
-    const [insertRes] = await connection.query(
-      `INSERT INTO pesanan (
-         nomor_pesanan, nomor_invoice, user_id, nama_penerima, no_hp_penerima,
-         batas_pembayaran, tipe_pesanan, ongkir, total_harga,
-         metode_pembayaran, metode_pengiriman, alamat_pengiriman, nama_ustazah,
-         status_pembayaran, tanggal_pembayaran
-       ) VALUES (
-         ?, ?, ?, ?, ?,
-         ${metodePembayaran === 'Transfer Bank' ? 'DATE_ADD(NOW(), INTERVAL 24 HOUR)' : 'NULL'}, ?, ?, ?,
-         ?, ?, ?, ?,
-         ?, ${proofForDb ? 'NOW()' : 'NULL'}
-       )`,
-      [
-        nomorPesanan,
-        nomorInvoice,
-        req.user.id,
-        namaPenerima.toUpperCase(),
-        noHpRaw,
-        tipePesanan,
-        ongkir,
-        totalHarga,
-        metodePembayaran,
-        metodePengiriman,
-        storedAlamat,
-        storedUstazah,
-        initialStatusPembayaran,
-      ]
-    );
-    const pesananId = insertRes.insertId;
+      try {
+        const [insertRes] = await connection.query(
+          `INSERT INTO pesanan (
+             nomor_pesanan, nomor_invoice, user_id, nama_penerima, no_hp_penerima,
+             batas_pembayaran, tipe_pesanan, ongkir, total_harga,
+             metode_pembayaran, metode_pengiriman, alamat_pengiriman, nama_ustazah,
+             status_pembayaran, status_pengiriman, tanggal_pembayaran
+           ) VALUES (
+             ?, ?, ?, ?, ?,
+             ${metodePembayaran === 'Transfer Bank' ? 'DATE_ADD(NOW(), INTERVAL 24 HOUR)' : 'NULL'}, ?, ?, ?,
+             ?, ?, ?, ?,
+             ?, ?, ${proofForDb ? 'NOW()' : 'NULL'}
+           )`,
+          [
+            nomorPesanan,
+            nomorInvoice,
+            req.user.id,
+            namaPenerima,
+            noHpRaw,
+            tipePesanan,
+            ongkir,
+            totalHarga,
+            metodePembayaran,
+            metodePengiriman,
+            storedAlamat,
+            storedUstazah,
+            initialStatusPembayaran,
+            initialStatusPengiriman,
+          ]
+        );
+        pesananId = insertRes.insertId;
+        break;
+      } catch (insertErr) {
+        const isDuplicateOrderNo =
+          insertErr?.code === 'ER_DUP_ENTRY' &&
+          String(insertErr?.message || '').includes('nomor_pesanan');
+        if (!isDuplicateOrderNo || attempt === 4) {
+          throw insertErr;
+        }
+      }
+    }
 
     const detailValues = preparedDetails.map((d) => [
       pesananId,
@@ -984,7 +1008,20 @@ export const batalkanPesanan = async (req, res) => {
     }
 
     const pesanan = rows[0];
-    let canCancel = pesanan.status_pembayaran === 'Belum Bayar';
+    if (pesanan.status_pengiriman && pesanan.status_pengiriman !== 'Perlu Dikirim') {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'Pesanan yang sudah dikirim atau diterima tidak dapat dibatalkan.',
+      });
+    }
+
+    const isCodUstazahPending =
+      pesanan.metode_pengiriman === 'Titip ke Ustazah' &&
+      pesanan.metode_pembayaran === 'Tunai' &&
+      pesanan.status_pembayaran === 'Menunggu Verifikasi';
+
+    let canCancel = pesanan.status_pembayaran === 'Belum Bayar' || isCodUstazahPending;
     if (!canCancel && pesanan.status_pembayaran === 'Ditolak') {
       if (pesanan.metode_pembayaran === 'Transfer Bank') {
         const [partialRows] = await connection.query(
@@ -1006,7 +1043,7 @@ export const batalkanPesanan = async (req, res) => {
     }
 
     await connection.query(
-      "UPDATE pesanan SET status_pembayaran = 'Dibatalkan' WHERE id = ?",
+      "UPDATE pesanan SET status_pembayaran = 'Dibatalkan', status_pengiriman = NULL WHERE id = ?",
       [pesanan.id]
     );
     await releaseOrderStockReservation(connection, pesanan.id);
@@ -1059,7 +1096,15 @@ export const selesaikanPesanan = async (req, res) => {
     }
 
     const pesanan = rows[0];
-    if (pesanan.status_pembayaran !== 'Disetujui' || pesanan.status_pengiriman !== 'Dikirim') {
+    const isCodUstazahPending =
+      pesanan.metode_pengiriman === 'Titip ke Ustazah' &&
+      pesanan.metode_pembayaran === 'Tunai' &&
+      pesanan.status_pembayaran === 'Menunggu Verifikasi';
+
+    if (
+      pesanan.status_pengiriman !== 'Dikirim' ||
+      (pesanan.status_pembayaran !== 'Disetujui' && !isCodUstazahPending)
+    ) {
       await connection.rollback();
       removeLocalUploadFile(uploadedPath);
       return res.status(400).json({

@@ -636,29 +636,32 @@ export default function DetailPesanan() {
   }
 
   const badge = getStatusBadge(order.status);
-  // Kuitansi hanya muncul jika pembayaran lunas
-  const hasKwitansi = isKwitansiAvailable(order.status, order.statusPengiriman);
+  // Kuitansi hanya muncul jika pembayaran lunas (Disetujui)
+  const hasKwitansi = order.statusPembayaran
+    ? order.statusPembayaran === 'Disetujui'
+    : isKwitansiAvailable(order.status, order.statusPengiriman);
   // Invoice muncul pada status perlu dikirim, diproses, dikirim, selesai
   const hasInvoice = !['dibatalkan', 'pesanan dibatalkan', 'ditolak', 'pembayaran ditolak', 'kedaluwarsa'].includes(
     (order.status || '').toLowerCase().trim()
   ) && !['dibatalkan', 'ditolak', 'kedaluwarsa'].includes(
     (order.statusPembayaran || '').toLowerCase().trim()
   );
-  const isOrderPaid = [
-    'perlu dikirim',
-    'diproses',
-    'dikirim',
-    'selesai',
-    'disetujui'
-  ].includes((order.status || '').toLowerCase().trim()) ||
-  [
-    'perlu dikirim',
-    'diproses',
-    'dikirim',
-    'selesai',
-    'disetujui'
-  ].includes((order.statusPengiriman || '').toLowerCase().trim()) ||
-  order.statusPembayaran === 'Disetujui';
+  const isOrderPaid = order.statusPembayaran
+    ? order.statusPembayaran === 'Disetujui'
+    : ([
+        'perlu dikirim',
+        'diproses',
+        'dikirim',
+        'selesai',
+        'disetujui'
+      ].includes((order.status || '').toLowerCase().trim()) ||
+      [
+        'perlu dikirim',
+        'diproses',
+        'dikirim',
+        'selesai',
+        'disetujui'
+      ].includes((order.statusPengiriman || '').toLowerCase().trim()));
 
   const isBelumBayar =
     (order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') &&
@@ -676,10 +679,18 @@ export default function DetailPesanan() {
   );
   const isPartialPaymentRejection =
     isDitolak && order.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT;
+  const isCodUstazahPending =
+    order.metodePengiriman === 'Titip ke Ustazah' &&
+    order.metodeBayar === 'Tunai' &&
+    order.statusPembayaran === 'Menunggu Verifikasi';
+  const canCancelCod =
+    isCodUstazahPending && (!order.statusPengiriman || order.statusPengiriman === 'Perlu Dikirim');
   const canEditProof = isBelumBayar;
   const canReuploadOnReject = isDitolak && isTransferBankOrder(order);
   const canCancelOrder =
-    isBelumBayar || (isDitolak && !isPartialPaymentRejection && !hasPartialPaymentInHistory);
+    isBelumBayar ||
+    canCancelCod ||
+    (isDitolak && !isPartialPaymentRejection && !hasPartialPaymentInHistory);
   const isDikirim =
     (order.status || '').toLowerCase().trim() === 'dikirim' ||
     (order.statusPengiriman || '').toLowerCase().trim() === 'dikirim';
@@ -771,6 +782,22 @@ export default function DetailPesanan() {
                       <span>Lihat Kuitansi</span>
                     </button>
                   )}
+                  {isCodUstazahPending && ['Dikirim', 'Selesai'].includes(order.statusPengiriman) && (
+                    <span
+                      style={{
+                        fontSize: '11.5px',
+                        fontWeight: '700',
+                        color: '#d97706',
+                        backgroundColor: '#fef3c7',
+                        border: '1px solid #f59e0b',
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      Menunggu Verifikasi Bayar
+                    </span>
+                  )}
                   <div
                     className="detail-status-badge"
                     style={{
@@ -787,24 +814,30 @@ export default function DetailPesanan() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
-                  <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU PEMESANAN</span>
+                  <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '148px' }}>TANGGAL PEMESANAN</span>
                   <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggal}</span>
                 </div>
                 {order.tanggalPembayaran && (
                   <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
-                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU PEMBAYARAN</span>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '148px' }}>TANGGAL PEMBAYARAN</span>
                     <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggalPembayaran}</span>
                   </div>
                 )}
                 {order.tanggalVerifikasi && (
                   <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
-                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU VERIFIKASI</span>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '148px' }}>TANGGAL VERIFIKASI</span>
                     <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggalVerifikasi}</span>
+                  </div>
+                )}
+                {order.tanggalKirim && (
+                  <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '148px' }}>TANGGAL KIRIM</span>
+                    <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>{order.tanggalKirim}</span>
                   </div>
                 )}
                 {(order.tanggalSampai || order.buktiSampai?.tanggal) && (
                   <div className="detail-header-order-date-row" style={styles.headerOrderDateRow}>
-                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '140px' }}>WAKTU DITERIMA</span>
+                    <span className="detail-header-order-date-label" style={{ ...styles.headerOrderDateLabel, minWidth: '148px' }}>TANGGAL SAMPAI</span>
                     <span className="detail-header-order-date-value" style={styles.headerOrderDateValue}>
                       {order.tanggalSampai || order.buktiSampai?.tanggal}
                     </span>
@@ -819,14 +852,16 @@ export default function DetailPesanan() {
                 <ErrorOutlineOutlinedIcon sx={{ fontSize: 22, color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
                 <div>
                   <div style={{ fontSize: '13.5px', fontWeight: '700', color: '#991b1b' }}>
-                    {isPartialPaymentRejection
-                      ? 'Nominal transfer kurang'
-                      : 'Bukti tidak valid / Dana belum masuk'}
+                    {!isTransferBankOrder(order)
+                      ? 'Pembayaran Tunai Ditolak'
+                      : isPartialPaymentRejection
+                        ? 'Nominal transfer kurang'
+                        : 'Bukti tidak valid / Dana belum masuk'}
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#b91c1c', marginTop: '3px', lineHeight: '1.5' }}>
-                    {order.alasanPenolakan || 'Bukti transfer tidak valid atau nominal tidak sesuai dengan tagihan.'}
+                    {order.alasanPenolakan || 'Pembayaran ditolak oleh Admin.'}
                   </div>
-                  {isTransferBankOrder(order) && (
+                  {isTransferBankOrder(order) ? (
                     <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '6px', lineHeight: '1.5' }}>
                       {isPartialPaymentRejection ? (
                         <>
@@ -839,6 +874,10 @@ export default function DetailPesanan() {
                           <strong>Kedaluwarsa</strong>.
                         </>
                       )}
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '6px', lineHeight: '1.5' }}>
+                      Silakan klik tombol <strong>Batalkan Pesanan</strong> di bawah dan buat pesanan baru jika ingin mengulang pemesanan.
                     </div>
                   )}
                 </div>
@@ -986,7 +1025,7 @@ export default function DetailPesanan() {
                       </div>
                       {order.buktiSampai.tanggal && (
                         <p style={styles.buktiSampaiTanggal}>
-                          Waktu Konfirmasi: <strong>{order.buktiSampai.tanggal}</strong>
+                          Tanggal Konfirmasi: <strong>{order.buktiSampai.tanggal}</strong>
                         </p>
                       )}
                     </div>
