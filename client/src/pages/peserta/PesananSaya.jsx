@@ -694,6 +694,15 @@ export default function PesananSaya() {
                   (order.status === 'Belum Bayar' || order.statusPembayaran === 'Belum Bayar') &&
                   order.status !== 'Dibatalkan' &&
                   order.status !== 'Kedaluwarsa';
+                const isCodUstazahPending =
+                  order.metodePengiriman === 'Titip ke Ustazah' &&
+                  order.metodeBayar === 'Tunai' &&
+                  order.statusPembayaran === 'Menunggu Verifikasi';
+                const isCodPendingBeforeShip =
+                  isCodUstazahPending && (!order.statusPengiriman || order.statusPengiriman === 'Perlu Dikirim');
+                const isCodPendingAfterShip =
+                  isCodUstazahPending && ['Dikirim', 'Selesai'].includes(order.statusPengiriman);
+                const canCancelCard = isBelumBayar || isCodPendingBeforeShip;
                 const sisaWaktu =
                   isBelumBayar && isTransferBankOrder(order) && order.batasPembayaran
                     ? formatSisaWaktuBayar(order.batasPembayaran, nowMs)
@@ -735,6 +744,11 @@ export default function PesananSaya() {
                         {order.has_kurang_stok && (
                           <span style={{ fontSize: '10.5px', fontWeight: '700', color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '2px 7px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
                             Menunggu Restock
+                          </span>
+                        )}
+                        {isCodPendingAfterShip && (
+                          <span style={{ fontSize: '10.5px', fontWeight: '700', color: '#d97706', backgroundColor: '#fef3c7', border: '1px solid #f59e0b', padding: '2px 7px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                            Menunggu Verifikasi Bayar
                           </span>
                         )}
                         <div
@@ -802,7 +816,7 @@ export default function PesananSaya() {
                         )}
                       </div>
                       <div className="pesanan-footer-actions" style={styles.footerActions}>
-                        {isBelumBayar && (
+                        {canCancelCard && (
                           <button
                             type="button"
                             onClick={(e) => {

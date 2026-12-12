@@ -1,16 +1,16 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
-import contohBuktiTf from '../../assets/contoh bukti tf.jpeg';
 import logoRsq from '../../assets/logo rsq.jpeg';
+import { apiRequest } from '../../utils/api';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import html2pdf from 'html2pdf.js';
-import { REJECTION_TYPES, PAYMENT_DEADLINE_MS, getOrderProofHistory } from '../../utils/stockManager';
+import { REJECTION_TYPES, getOrderProofHistory } from '../../utils/stockManager';
 
 // Icons
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
@@ -197,163 +197,6 @@ function CustomDropdown({
 
 // Konstanta
 const ONGKIR_FLAT_KURIR = 10000;
-
-// Data Awal
-const INITIAL_PESANAN = [
-  {
-    id: 'ORD-2026-001',
-    tanggal: '2026-10-12',
-    namaPembeli: 'Yohana Abigail',
-    noHp: '0812-3456-7890',
-    alamat: 'Jl. Hang Kesturi, Nongsa',
-    metodePengiriman: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    itemModul: [
-      { nama: 'Tilawah Asasi', qty: 5, harga: 25000 },
-      { nama: 'Tajwidi', qty: 3, harga: 30000 }
-    ],
-    totalBayar: 225000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Menunggu Verifikasi',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-002',
-    tanggal: '2026-10-12',
-    namaPembeli: 'Ririn Anisa',
-    noHp: '0857-9876-5432',
-    alamat: 'Komplek Griya Indah Blok C3',
-    metodePengiriman: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    itemModul: [
-      { nama: 'Buku Prestasi Anak', qty: 10, harga: 15000 },
-      { nama: 'Anak 1', qty: 10, harga: 20000 }
-    ],
-    totalBayar: 350000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Menunggu Verifikasi',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-003',
-    tanggal: '2026-10-11',
-    namaPembeli: 'Hendra Pratama',
-    noHp: '0821-5566-7788',
-    alamat: 'Kavling Baru, Batu Aji',
-    metodePengiriman: 'Titip ke Ustazah',
-    ongkirFlat: 0,
-    ustazahNama: 'Ustazah Fatimah Azzahra',
-    itemModul: [
-      { nama: 'Tahmidi', qty: 4, harga: 28000 }
-    ],
-    totalBayar: 112000,
-    metodeBayar: 'Tunai',
-    status: 'Menunggu Verifikasi',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-004',
-    tanggal: '2026-10-10',
-    namaPembeli: 'Ust. Ridwan Kamil',
-    noHp: '0813-1122-3344',
-    alamat: 'Perumhan Taman Raya Blok B',
-    metodePengiriman: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    itemModul: [
-      { nama: 'Mushaf Ash Shahib A5 Terjemah', qty: 8, harga: 75000 },
-      { nama: 'Panduan Guru', qty: 2, harga: 40000 }
-    ],
-    totalBayar: 690000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Disetujui',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-005',
-    tanggal: '2026-10-09',
-    namaPembeli: 'Budi Santoso',
-    noHp: '0878-4455-6677',
-    alamat: 'Perumahan Green Vienna Blok D',
-    metodePengiriman: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    itemModul: [
-      { nama: 'Khat', qty: 4, harga: 22000 }
-    ],
-    totalBayar: 88000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Ditolak',
-    jenisPenolakan: REJECTION_TYPES.PARTIAL_PAYMENT,
-    alasanPenolakan: 'Nominal transfer baru Rp 78.000, kurang Rp 10.000 dari total tagihan Rp 88.000.'
-  },
-  {
-    id: 'ORD-2026-006',
-    tanggal: '2026-10-08',
-    namaPembeli: 'Farhan Ramadhan',
-    noHp: '0812-7788-9900',
-    alamat: 'Jl. Sukajadi No. 102, Sukasari',
-    metodePengiriman: 'Titip ke Ustazah',
-    ongkirFlat: 0,
-    ustazahNama: 'Ustazah Maryam S.Pd.I',
-    itemModul: [
-      { nama: 'Tahsin Dewasa', qty: 3, harga: 35000 },
-      { nama: 'Tajwidi', qty: 1, harga: 30000 }
-    ],
-    totalBayar: 135000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Belum Bayar',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-007',
-    tanggal: '2026-10-07',
-    namaPembeli: 'Dewi Lestari',
-    noHp: '0852-3344-5566',
-    alamat: 'Jl. Antapani Raya No. 15',
-    metodePengiriman: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    itemModul: [
-      { nama: 'Buku Prestasi Anak', qty: 5, harga: 15000 }
-    ],
-    totalBayar: 85000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Disetujui',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-008',
-    tanggal: '2026-10-06',
-    namaPembeli: 'Rian Hidayat',
-    noHp: '0877-6655-4433',
-    alamat: 'Komp. Margahayu Kencana Blok B2',
-    metodePengiriman: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    itemModul: [
-      { nama: 'Tilawah Asasi', qty: 4, harga: 25000 },
-      { nama: 'Khat', qty: 2, harga: 22000 }
-    ],
-    totalBayar: 144000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Disetujui',
-    alasanPenolakan: ''
-  },
-  {
-    id: 'ORD-2026-009',
-    tanggal: '2026-10-06',
-    namaPembeli: 'Siti Aminah',
-    noHp: '0812-7766-5544',
-    alamat: 'Jl. Hang Tuah No. 9, Batam Center',
-    metodePengiriman: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    itemModul: [
-      { nama: 'Asasi', qty: 2, harga: 40000 }
-    ],
-    totalBayar: 90000,
-    metodeBayar: 'Transfer Bank',
-    status: 'Ditolak',
-    jenisPenolakan: REJECTION_TYPES.INVALID_PROOF,
-    alasanPenolakan: 'Foto bukti transfer buram dan dana belum ditemukan di mutasi rekening.'
-  }
-];
 
 // Card Statistik
 const STATS_CONFIG = [
@@ -1024,7 +867,11 @@ export default function VerifikasiPembayaran() {
   const [activeTab, setActiveTab] = useState('verifikasi');
 
   // Data State
-  const [pesananList, setPesananList] = useState(INITIAL_PESANAN);
+  const [pesananList, setPesananList] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [failedProofImgs, setFailedProofImgs] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [metodeFilter, setMetodeFilter] = useState('Semua Metode');
@@ -1049,6 +896,9 @@ export default function VerifikasiPembayaran() {
   const [jenisPenolakan, setJenisPenolakan] = useState(REJECTION_TYPES.INVALID_PROOF);
   const [alasanTolak, setAlasanTolak] = useState('');
   const [alasanError, setAlasanError] = useState('');
+  const [showLightbox, setShowLightbox] = useState(false);
+  const [lightboxImg, setLightboxImg] = useState('');
+  const [lightboxTitle, setLightboxTitle] = useState('Bukti Transfer');
 
   // Toast Notifikasi
   const toastTimeoutRef = useRef(null);
@@ -1071,6 +921,56 @@ export default function VerifikasiPembayaran() {
     setSelectedDetail(null);
   };
 
+  const silentSyncRef = useRef(false);
+
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
+    if (silent && silentSyncRef.current) return;
+    if (silent) {
+      silentSyncRef.current = true;
+    } else {
+      setIsLoading(true);
+      setFetchError('');
+    }
+    try {
+      const res = await apiRequest('/api/verifikasi-pembayaran');
+      const nextList = Array.isArray(res?.data) ? res.data : [];
+      setPesananList(nextList);
+      setSelectedDetail((prev) => {
+        if (!prev) return prev;
+        return nextList.find((ord) => ord.id === prev.id) || prev;
+      });
+    } catch (err) {
+      if (!silent) {
+        setFetchError(err.message || 'Gagal memuat data verifikasi pembayaran.');
+      }
+    } finally {
+      if (silent) {
+        silentSyncRef.current = false;
+      } else {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
+  // Sinkronkan data pembayaran secara halus di latar belakang tiap 30 detik & saat tab kembali aktif
+  useEffect(() => {
+    const triggerSilentRefresh = () => {
+      if (isSubmittingAction || approvingOrder || rejectingOrder) return;
+      fetchOrders({ silent: true });
+    };
+
+    const interval = setInterval(triggerSilentRefresh, 30000);
+    window.addEventListener('focus', triggerSilentRefresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', triggerSilentRefresh);
+    };
+  }, [fetchOrders, isSubmittingAction, approvingOrder, rejectingOrder]);
+
   useEffect(() => {
     return () => {
       if (toastTimeoutRef.current) {
@@ -1083,7 +983,7 @@ export default function VerifikasiPembayaran() {
   }, []);
 
   useEffect(() => {
-    if (selectedDetail || selectedKwitansi || selectedInvoice || approvingOrder || rejectingOrder) {
+    if (selectedDetail || selectedKwitansi || selectedInvoice || approvingOrder || rejectingOrder || showLightbox) {
       document.body.style.overflow = 'hidden';
       document.documentElement.style.overflow = 'hidden';
     } else {
@@ -1094,7 +994,7 @@ export default function VerifikasiPembayaran() {
       document.body.style.overflow = '';
       document.documentElement.style.overflow = '';
     };
-  }, [selectedDetail, selectedKwitansi, selectedInvoice, approvingOrder, rejectingOrder]);
+  }, [selectedDetail, selectedKwitansi, selectedInvoice, approvingOrder, rejectingOrder, showLightbox]);
 
   // Format Rupiah
   const terbilang = (nominal) => {
@@ -1115,9 +1015,8 @@ export default function VerifikasiPembayaran() {
   const handlePrintInvoice = () => {
     const element = document.getElementById('printable-invoice');
     if (!element) return;
-    const nomorInvoice = selectedInvoice
-      ? 'INV-' + (selectedInvoice.id || '').replace(/^ORD-/, '')
-      : 'Invoice';
+    const invoiceCode = selectedInvoice?.nomor_invoice || (selectedInvoice ? `INV/${(selectedInvoice.id || '').replace(/^ORD-/, '')}` : '');
+    const nomorInvoice = invoiceCode ? invoiceCode.replace(/\//g, '-') : 'Invoice';
 
     const offscreen = document.createElement('div');
     offscreen.style.position = 'fixed';
@@ -1182,9 +1081,8 @@ export default function VerifikasiPembayaran() {
   const handlePrintKwitansi = () => {
     const element = document.getElementById('printable-kwitansi');
     if (!element) return;
-    const nomorKwitansi = selectedKwitansi
-      ? 'KWT-' + (selectedKwitansi.id || '').replace(/^ORD-/, '')
-      : 'Kuitansi';
+    const kwitansiCode = selectedKwitansi?.nomor_kwitansi || (selectedKwitansi ? `KWT/${(selectedKwitansi.id || '').replace(/^ORD-/, '')}` : '');
+    const nomorKwitansi = kwitansiCode ? kwitansiCode.replace(/\//g, '-') : 'Kuitansi';
 
     // Buat clone offscreen khusus untuk PDF agar tampilan website tidak berubah sama sekali,
     // namun di hasil PDF tulisannya melebar ke ujung kiri & kanan secara proporsional
@@ -1259,10 +1157,21 @@ export default function VerifikasiPembayaran() {
   const formatTanggal = (dateStr) => {
     if (!dateStr) return '-';
     try {
-      const [year, month, day] = dateStr.split('-');
-      if (year && month && day) {
-        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-        return `${parseInt(day, 10)} ${monthNames[parseInt(month, 10) - 1] || month} ${year}`;
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      if (dateStr.includes('/')) {
+        const datePart = dateStr.split(' ')[0];
+        const parts = datePart.split('/');
+        if (parts.length === 3) {
+          const [d, m, y] = parts;
+          return `${parseInt(d, 10)} ${monthNames[parseInt(m, 10) - 1] || m} ${y}`;
+        }
+      }
+      if (dateStr.includes('-')) {
+        const datePart = dateStr.split(' ')[0];
+        const [year, month, day] = datePart.split('-');
+        if (year && month && day) {
+          return `${parseInt(day, 10)} ${monthNames[parseInt(month, 10) - 1] || month} ${year}`;
+        }
       }
       return dateStr;
     } catch {
@@ -1273,9 +1182,11 @@ export default function VerifikasiPembayaran() {
   // Filter Data
   const filteredPesanan = useMemo(() => {
     return pesananList.filter((item) => {
-      const matchSearch = item.namaPembeli
-        .toLowerCase()
-        .includes(searchQuery.toLowerCase().trim());
+      const q = searchQuery.toLowerCase().trim();
+      const matchSearch =
+        !q ||
+        (item.namaPembeli || '').toLowerCase().includes(q) ||
+        (item.id || '').toLowerCase().includes(q);
 
       const matchStatus =
         statusFilter === 'Semua Status' ||
@@ -1296,6 +1207,12 @@ export default function VerifikasiPembayaran() {
 
   // Pagination
   const totalPages = Math.ceil(filteredPesanan.length / itemsPerPage) || 1;
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [totalPages, currentPage]);
+
   const paginatedPesanan = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
     return filteredPesanan.slice(start, start + itemsPerPage);
@@ -1329,40 +1246,42 @@ export default function VerifikasiPembayaran() {
         return <span style={styles.statusDitolak}>Ditolak</span>;
       case 'Belum Bayar':
         return <span style={styles.statusBelumBayar}>Belum Bayar</span>;
+      case 'Dibatalkan':
+        return <span style={styles.statusDibatalkan}>Dibatalkan</span>;
+      case 'Kedaluwarsa':
+        return <span style={styles.statusKedaluwarsa}>Kedaluwarsa</span>;
       default:
         return <span style={styles.statusDefault}>{status}</span>;
     }
   };
 
   // Setujui Pembayaran
-  const handleSetujuiPembayaran = (order) => {
-    const applyApprove = (item) => {
-      const history = getOrderProofHistory(item, item.metodeBayar === 'Transfer Bank' ? contohBuktiTf : null);
-      const updatedHistory = history.map((proof, idx) =>
-        idx === history.length - 1 ? { ...proof, status: 'Disetujui', catatan: '' } : proof
-      );
-      return {
-        ...item,
-        status: 'Disetujui',
-        jenisPenolakan: null,
-        alasanPenolakan: '',
-        batasPembayaran: null,
-        buktiTfList: updatedHistory
-      };
-    };
-
-    setPesananList((prev) =>
-      prev.map((item) => (item.id === order.id ? applyApprove(item) : item))
-    );
-    setApprovingOrder(null);
-    showToast('Pembayaran berhasil disetujui!', 'success');
-
-    if (selectedDetail && selectedDetail.id === order.id) {
-      setSelectedDetail((prev) => applyApprove(prev));
-      if (autoCloseModalTimeoutRef.current) clearTimeout(autoCloseModalTimeoutRef.current);
-      autoCloseModalTimeoutRef.current = setTimeout(() => {
-        setSelectedDetail(null);
-      }, 1500);
+  const handleSetujuiPembayaran = async (order) => {
+    if (!order || isSubmittingAction) return;
+    setIsSubmittingAction(true);
+    try {
+      const res = await apiRequest(`/api/verifikasi-pembayaran/${order.id}/setujui`, {
+        method: 'PATCH',
+      });
+      const updated = res?.data;
+      if (updated) {
+        setPesananList((prev) =>
+          prev.map((item) => (item.id === order.id ? updated : item))
+        );
+        if (selectedDetail && selectedDetail.id === order.id) {
+          setSelectedDetail(updated);
+          if (autoCloseModalTimeoutRef.current) clearTimeout(autoCloseModalTimeoutRef.current);
+          autoCloseModalTimeoutRef.current = setTimeout(() => {
+            setSelectedDetail(null);
+          }, 1500);
+        }
+      }
+      setApprovingOrder(null);
+      showToast(res?.message || 'Pembayaran berhasil disetujui!', 'success');
+    } catch (err) {
+      showToast(err.message || 'Gagal menyetujui pembayaran.', 'error');
+    } finally {
+      setIsSubmittingAction(false);
     }
   };
 
@@ -1375,48 +1294,50 @@ export default function VerifikasiPembayaran() {
   };
 
   // Konfirmasi Tolak
-  const handleConfirmTolak = () => {
+  const handleConfirmTolak = async () => {
+    if (!rejectingOrder || isSubmittingAction) return;
     if (!alasanTolak.trim()) {
       setAlasanError('Alasan penolakan harus diisi');
       return;
     }
     const orderId = rejectingOrder.id;
     const alasan = alasanTolak.trim();
-    const batasRevisi =
-      jenisPenolakan === REJECTION_TYPES.INVALID_PROOF
-        ? new Date(Date.now() + PAYMENT_DEADLINE_MS).toISOString()
-        : null;
+    const isTransfer = rejectingOrder.metodeBayar === 'Transfer Bank';
 
-    const applyReject = (item) => {
-      const history = getOrderProofHistory(item, item.metodeBayar === 'Transfer Bank' ? contohBuktiTf : null);
-      const updatedHistory = history.map((proof, idx) =>
-        idx === history.length - 1 ? { ...proof, status: 'Ditolak', catatan: alasan } : proof
-      );
-      return {
-        ...item,
-        status: 'Ditolak',
-        jenisPenolakan,
-        alasanPenolakan: alasan,
-        batasPembayaran: batasRevisi,
-        buktiTfList: updatedHistory
-      };
-    };
-
-    setPesananList((prev) =>
-      prev.map((item) => (item.id === orderId ? applyReject(item) : item))
-    );
-    setRejectingOrder(null);
-    setJenisPenolakan(REJECTION_TYPES.INVALID_PROOF);
-    setAlasanTolak('');
-    setAlasanError('');
-    showToast('Pembayaran telah ditolak', 'error');
-
-    if (selectedDetail && selectedDetail.id === orderId) {
-      setSelectedDetail((prev) => applyReject(prev));
-      if (autoCloseModalTimeoutRef.current) clearTimeout(autoCloseModalTimeoutRef.current);
-      autoCloseModalTimeoutRef.current = setTimeout(() => {
-        setSelectedDetail(null);
-      }, 1500);
+    setIsSubmittingAction(true);
+    try {
+      const res = await apiRequest(`/api/verifikasi-pembayaran/${orderId}/tolak`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ...(isTransfer ? { jenis_penolakan: jenisPenolakan } : {}),
+          alasan_penolakan: alasan,
+        }),
+      });
+      const updated = res?.data;
+      if (updated) {
+        setPesananList((prev) =>
+          prev.map((item) => (item.id === orderId ? updated : item))
+        );
+        if (selectedDetail && selectedDetail.id === orderId) {
+          setSelectedDetail(updated);
+          if (autoCloseModalTimeoutRef.current) clearTimeout(autoCloseModalTimeoutRef.current);
+          autoCloseModalTimeoutRef.current = setTimeout(() => {
+            setSelectedDetail(null);
+          }, 1500);
+        }
+      }
+      setRejectingOrder(null);
+      setJenisPenolakan(REJECTION_TYPES.INVALID_PROOF);
+      setAlasanTolak('');
+      setAlasanError('');
+      showToast(res?.message || 'Pembayaran telah ditolak', 'error');
+    } catch (err) {
+      if (err?.field === 'alasan') {
+        setAlasanError(err.message);
+      }
+      showToast(err.message || 'Gagal menolak pembayaran.', 'error');
+    } finally {
+      setIsSubmittingAction(false);
     }
   };
 
@@ -1538,7 +1459,7 @@ export default function VerifikasiPembayaran() {
                   <SearchOutlinedIcon sx={{ color: '#23573c', fontSize: 20 }} />
                   <input
                     type="text"
-                    placeholder="Cari nama santri..."
+                    placeholder="Cari nama santri atau no. pesanan..."
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -1648,9 +1569,33 @@ export default function VerifikasiPembayaran() {
                       </tr>
                     </thead>
                     <tbody>
-                      {paginatedPesanan.map((item, index) => {
+                      {isLoading ? (
+                        <tr>
+                          <td colSpan={6} style={styles.emptyTable}>
+                            Memuat data pembayaran...
+                          </td>
+                        </tr>
+                      ) : fetchError ? (
+                        <tr>
+                          <td colSpan={6} style={{ ...styles.emptyTable, color: '#dc2626' }}>
+                            <div style={{ marginBottom: '10px', fontWeight: '600' }}>{fetchError}</div>
+                            <button
+                              type="button"
+                              onClick={fetchOrders}
+                              className="btn-primary-green"
+                              style={{ ...styles.btnSimpleConfirmApprove, padding: '7px 16px' }}
+                            >
+                              Coba Lagi
+                            </button>
+                          </td>
+                        </tr>
+                      ) : (
+                        <>
+                          {paginatedPesanan.map((item, index) => {
                         const rowNumber = (currentPage - 1) * itemsPerPage + index + 1;
                         const isMenunggu = item.status === 'Menunggu Verifikasi';
+                        const isShippedOrDone = ['Dikirim', 'Selesai'].includes(item.statusPengiriman);
+                        const canRejectItem = isMenunggu && !isShippedOrDone;
 
                         return (
                           <tr
@@ -1701,17 +1646,19 @@ export default function VerifikasiPembayaran() {
                                     <CheckCircleOutlinedIcon sx={{ fontSize: 21 }} />
                                   </button>
 
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenTolakModal(item);
-                                    }}
-                                    className="btn-action-delete"
-                                    style={styles.btnReject}
-                                  >
-                                    <CancelOutlinedIcon sx={{ fontSize: 21 }} />
-                                  </button>
+                                  {canRejectItem && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleOpenTolakModal(item);
+                                      }}
+                                      className="btn-action-delete"
+                                      style={styles.btnReject}
+                                    >
+                                      <CancelOutlinedIcon sx={{ fontSize: 21 }} />
+                                    </button>
+                                  )}
                                 </div>
                               ) : (
                                 <button
@@ -1735,9 +1682,13 @@ export default function VerifikasiPembayaran() {
                       {filteredPesanan.length === 0 && (
                         <tr>
                           <td colSpan={6} style={styles.emptyTable}>
-                            Tidak ada pesanan yang sesuai dengan pencarian.
+                            {pesananList.length === 0
+                              ? 'Belum ada data pesanan.'
+                              : 'Tidak ada pesanan yang sesuai dengan pencarian.'}
                           </td>
                         </tr>
+                      )}
+                        </>
                       )}
                     </tbody>
                   </table>
@@ -1813,12 +1764,13 @@ export default function VerifikasiPembayaran() {
 
       {/* Modal Setujui */}
       {approvingOrder && (
-        <div style={{ ...styles.modalOverlay, zIndex: 10001 }} onClick={() => setApprovingOrder(null)}>
+        <div style={{ ...styles.modalOverlay, zIndex: 10001 }} onClick={() => !isSubmittingAction && setApprovingOrder(null)}>
           <div style={styles.modalContentSimpleReject} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeaderSimple}>
               <h3 style={styles.modalTitleSimpleGreen}>Konfirmasi Setujui Pembayaran</h3>
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={() => setApprovingOrder(null)}
                 style={styles.modalCloseBtn}
               >
@@ -1835,6 +1787,7 @@ export default function VerifikasiPembayaran() {
             <div style={styles.simpleModalFooter}>
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={() => setApprovingOrder(null)}
                 className="btn-secondary-outline"
                 style={styles.btnSimpleCancel}
@@ -1843,14 +1796,12 @@ export default function VerifikasiPembayaran() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  handleSetujuiPembayaran(approvingOrder);
-                  setApprovingOrder(null);
-                }}
+                disabled={isSubmittingAction}
+                onClick={() => handleSetujuiPembayaran(approvingOrder)}
                 className="btn-primary-green"
                 style={styles.btnSimpleConfirmApprove}
               >
-                Setujui
+                {isSubmittingAction ? 'Menyimpan...' : 'Setujui'}
               </button>
             </div>
           </div>
@@ -1859,12 +1810,13 @@ export default function VerifikasiPembayaran() {
 
       {/* Modal Tolak */}
       {rejectingOrder && (
-        <div style={{ ...styles.modalOverlay, zIndex: 10001 }} onClick={() => setRejectingOrder(null)}>
+        <div style={{ ...styles.modalOverlay, zIndex: 10001 }} onClick={() => !isSubmittingAction && setRejectingOrder(null)}>
           <div style={styles.modalContentSimpleReject} onClick={(e) => e.stopPropagation()}>
             <div style={styles.modalHeaderSimple}>
               <h3 style={styles.modalTitleSimple}>Konfirmasi Tolak Pembayaran</h3>
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={() => setRejectingOrder(null)}
                 style={styles.modalCloseBtn}
               >
@@ -1877,59 +1829,61 @@ export default function VerifikasiPembayaran() {
                 Apakah Anda yakin ingin menolak pembayaran?
               </p>
 
-              <div style={{ marginTop: '14px' }}>
-                <label style={styles.simpleInputLabel}>
-                  Jenis Penolakan <span style={{ color: '#dc2626' }}>*</span>
-                </label>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
-                  <label
-                    style={{
-                      ...styles.rejectTypeOption,
-                      borderColor: jenisPenolakan === REJECTION_TYPES.INVALID_PROOF ? '#23573c' : '#cbd5e1',
-                      backgroundColor: jenisPenolakan === REJECTION_TYPES.INVALID_PROOF ? '#f0fdf4' : '#ffffff'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="jenisPenolakan"
-                      value={REJECTION_TYPES.INVALID_PROOF}
-                      checked={jenisPenolakan === REJECTION_TYPES.INVALID_PROOF}
-                      onChange={() => setJenisPenolakan(REJECTION_TYPES.INVALID_PROOF)}
-                      style={{ marginTop: '2px', accentColor: '#23573c' }}
-                    />
-                    <div>
-                      <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#1e293b' }}>
-                        Bukti tidak valid / Dana belum masuk
-                      </div>
-                      <div style={{ fontSize: '11.5px', color: '#64748b', lineHeight: '1.4', marginTop: '2px' }}>
-                        Batas unggah ulang 1 x 24 jam.
-                      </div>
-                    </div>
+              {rejectingOrder.metodeBayar === 'Transfer Bank' && (
+                <div style={{ marginTop: '14px' }}>
+                  <label style={styles.simpleInputLabel}>
+                    Jenis Penolakan <span style={{ color: '#dc2626' }}>*</span>
                   </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+                    <label
+                      style={{
+                        ...styles.rejectTypeOption,
+                        borderColor: jenisPenolakan === REJECTION_TYPES.INVALID_PROOF ? '#23573c' : '#cbd5e1',
+                        backgroundColor: jenisPenolakan === REJECTION_TYPES.INVALID_PROOF ? '#f0fdf4' : '#ffffff'
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="jenisPenolakan"
+                        value={REJECTION_TYPES.INVALID_PROOF}
+                        checked={jenisPenolakan === REJECTION_TYPES.INVALID_PROOF}
+                        onChange={() => setJenisPenolakan(REJECTION_TYPES.INVALID_PROOF)}
+                        style={{ marginTop: '2px', accentColor: '#23573c' }}
+                      />
+                      <div>
+                        <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#1e293b' }}>
+                          Bukti tidak valid / Dana belum masuk
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748b', lineHeight: '1.4', marginTop: '2px' }}>
+                          Batas unggah ulang 1 x 24 jam.
+                        </div>
+                      </div>
+                    </label>
 
-                  <label
-                    style={{
-                      ...styles.rejectTypeOption,
-                      borderColor: jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT ? '#23573c' : '#cbd5e1',
-                      backgroundColor: jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT ? '#f0fdf4' : '#ffffff'
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="jenisPenolakan"
-                      value={REJECTION_TYPES.PARTIAL_PAYMENT}
-                      checked={jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT}
-                      onChange={() => setJenisPenolakan(REJECTION_TYPES.PARTIAL_PAYMENT)}
-                      style={{ marginTop: '2px', accentColor: '#23573c' }}
-                    />
-                    <div>
-                      <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#1e293b' }}>
-                        Nominal transfer kurang
+                    <label
+                      style={{
+                        ...styles.rejectTypeOption,
+                        borderColor: jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT ? '#23573c' : '#cbd5e1',
+                        backgroundColor: jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT ? '#f0fdf4' : '#ffffff'
+                      }}
+                    >
+                      <input
+                        type="radio"
+                        name="jenisPenolakan"
+                        value={REJECTION_TYPES.PARTIAL_PAYMENT}
+                        checked={jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT}
+                        onChange={() => setJenisPenolakan(REJECTION_TYPES.PARTIAL_PAYMENT)}
+                        style={{ marginTop: '2px', accentColor: '#23573c' }}
+                      />
+                      <div>
+                        <div style={{ fontSize: '12.5px', fontWeight: '700', color: '#1e293b' }}>
+                          Nominal transfer kurang
+                        </div>
                       </div>
-                    </div>
-                  </label>
+                    </label>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div style={{ marginTop: '12px' }}>
                 <label style={styles.simpleInputLabel}>
@@ -1957,6 +1911,7 @@ export default function VerifikasiPembayaran() {
             <div style={styles.simpleModalFooter}>
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={() => setRejectingOrder(null)}
                 className="btn-secondary-outline"
                 style={styles.btnSimpleCancel}
@@ -1965,11 +1920,12 @@ export default function VerifikasiPembayaran() {
               </button>
               <button
                 type="button"
+                disabled={isSubmittingAction}
                 onClick={handleConfirmTolak}
                 className="btn-danger-red"
                 style={styles.btnSimpleConfirm}
               >
-                Tolak Pembayaran
+                {isSubmittingAction ? 'Menyimpan...' : 'Tolak Pembayaran'}
               </button>
             </div>
           </div>
@@ -2026,7 +1982,7 @@ export default function VerifikasiPembayaran() {
                     <td style={styles.metaLabelCol}>Nomor</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {`KWT/${(selectedKwitansi.id || '').replace(/^ORD-/, '')}`}
+                      {selectedKwitansi.nomor_kwitansi || `KWT/${(selectedKwitansi.id || '').replace(/^ORD-/, '')}`}
                     </td>
                   </tr>
                   <tr>
@@ -2054,14 +2010,14 @@ export default function VerifikasiPembayaran() {
                     <td style={styles.metaLabelCol}>Tanggal Pembayaran</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {formatTanggal(selectedKwitansi.tanggal)}
+                      {formatTanggal(selectedKwitansi.tanggalPembayaran || selectedKwitansi.tanggal)}
                     </td>
                   </tr>
                   <tr>
                     <td style={styles.metaLabelCol}>Pembayaran Terverifikasi</td>
                     <td style={styles.metaColonCol}>:</td>
                     <td style={styles.metaValueCol}>
-                      {formatTanggal(selectedKwitansi.tanggal)}
+                      {formatTanggal(selectedKwitansi.tanggalVerifikasi || selectedKwitansi.tanggalPembayaran || selectedKwitansi.tanggal)}
                     </td>
                   </tr>
                   <tr>
@@ -2139,7 +2095,7 @@ export default function VerifikasiPembayaran() {
                 <div style={{ textAlign: 'right' }}>
                   <div style={styles.kwitansiDocType} className="invoice-doc-type">INVOICE</div>
                   <div style={styles.invoiceDocNumber} className="invoice-doc-no">
-                    NO: INV/{(selectedInvoice.id || '').replace(/^ORD-/, '')}
+                    NO: {selectedInvoice.nomor_invoice || `INV/${(selectedInvoice.id || '').replace(/^ORD-/, '')}`}
                   </div>
                   <div className="invoice-doc-date" style={{ ...styles.kwitansiDocDate, fontSize: '11px', whiteSpace: 'nowrap' }}>
                     Tanggal Dokumen : {formatTanggal(selectedInvoice.tanggal)}
@@ -2239,18 +2195,25 @@ export default function VerifikasiPembayaran() {
                     ))}
 
                     {/* Biaya Kurir jika ada */}
-                    {selectedInvoice.metodePengiriman === 'Via Kurir' && (
+                    {(() => {
+                      const invoiceOngkir = Number(
+                        selectedInvoice.ongkirFlat ??
+                          (selectedInvoice.metodePengiriman === 'Via Kurir' ? ONGKIR_FLAT_KURIR : 0)
+                      );
+                      if (invoiceOngkir <= 0) return null;
+                      return (
                       <tr style={styles.invoiceTr}>
                         <td style={{ ...styles.invoiceTd, textAlign: 'left' }}>Biaya Kurir</td>
                         <td style={{ ...styles.invoiceTd, textAlign: 'center' }}>-</td>
                         <td style={{ ...styles.invoiceTd, textAlign: 'right' }}>
-                          {formatRupiah(ONGKIR_FLAT_KURIR)}
+                          {formatRupiah(invoiceOngkir)}
                         </td>
                         <td style={{ ...styles.invoiceTd, textAlign: 'right', fontWeight: '700', color: '#0f172a' }}>
-                          {formatRupiah(ONGKIR_FLAT_KURIR)}
+                          {formatRupiah(invoiceOngkir)}
                         </td>
                       </tr>
-                    )}
+                      );
+                    })()}
 
                     {/* Baris Total */}
                     <tr>
@@ -2351,15 +2314,49 @@ export default function VerifikasiPembayaran() {
       {selectedDetail && (
         <div style={styles.modalOverlay} onClick={handleCloseDetailModal}>
           <div style={styles.modalContentDetail} className="modal-detail-responsive" onClick={(e) => e.stopPropagation()}>
-            <div style={styles.modalHeader}>
+            <div style={{ ...styles.modalHeader, gap: '10px', flexWrap: 'wrap' }}>
               <h3 style={styles.modalTitle}>Detail Pesanan</h3>
-              <button
-                type="button"
-                onClick={handleCloseDetailModal}
-                style={styles.modalCloseBtn}
-              >
-                <CloseOutlinedIcon sx={{ fontSize: 20 }} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {!['Ditolak', 'Dibatalkan', 'Kedaluwarsa'].includes(selectedDetail.status) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const detail = selectedDetail;
+                      setSelectedDetail(null);
+                      setSelectedInvoice(detail);
+                    }}
+                    className="btn-secondary-outline"
+                    style={{ ...styles.btnModalInvoice, padding: '6px 12px', fontSize: '12px', borderRadius: '8px', gap: '6px' }}
+                  >
+                    <DescriptionOutlinedIcon sx={{ fontSize: 16 }} />
+                    <span>Lihat Invoice</span>
+                  </button>
+                )}
+
+                {selectedDetail.status === 'Disetujui' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const detail = selectedDetail;
+                      setSelectedDetail(null);
+                      setSelectedKwitansi(detail);
+                    }}
+                    className="btn-secondary-outline"
+                    style={{ ...styles.btnModalKwitansi, padding: '6px 12px', fontSize: '12px', borderRadius: '8px', gap: '6px' }}
+                  >
+                    <ReceiptLongOutlinedIcon sx={{ fontSize: 16 }} />
+                    <span>Lihat Kuitansi</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCloseDetailModal}
+                  style={styles.modalCloseBtn}
+                >
+                  <CloseOutlinedIcon sx={{ fontSize: 20 }} />
+                </button>
+              </div>
             </div>
 
             <div style={styles.detailBody}>
@@ -2370,8 +2367,8 @@ export default function VerifikasiPembayaran() {
                   <span style={styles.detailMetaValueGreen}>{selectedDetail.id}</span>
                 </div>
                 <div style={styles.detailMetaItem}>
-                  <span style={styles.detailMetaLabel}>Tanggal</span>
-                  <span style={styles.detailMetaValue}>{formatTanggal(selectedDetail.tanggal)}</span>
+                  <span style={styles.detailMetaLabel}>Tanggal Pemesanan</span>
+                  <span style={styles.detailMetaValue}>{selectedDetail.tanggalWaktu || formatTanggal(selectedDetail.tanggal)}</span>
                 </div>
                 <div style={styles.detailMetaItem}>
                   <span style={styles.detailMetaLabel}>Metode Pembayaran</span>
@@ -2383,6 +2380,18 @@ export default function VerifikasiPembayaran() {
                     {renderStatusBadge(selectedDetail.status)}
                   </div>
                 </div>
+                {selectedDetail.tanggalPembayaran && (
+                  <div style={styles.detailMetaItem}>
+                    <span style={styles.detailMetaLabel}>Tanggal Pembayaran</span>
+                    <span style={styles.detailMetaValue}>{selectedDetail.tanggalPembayaran}</span>
+                  </div>
+                )}
+                {selectedDetail.tanggalVerifikasi && (
+                  <div style={styles.detailMetaItem}>
+                    <span style={styles.detailMetaLabel}>Tanggal Verifikasi</span>
+                    <span style={styles.detailMetaValue}>{selectedDetail.tanggalVerifikasi}</span>
+                  </div>
+                )}
               </div>
 
               {/* Data Santri & Pengiriman */}
@@ -2442,7 +2451,14 @@ export default function VerifikasiPembayaran() {
                     <tbody>
                       {selectedDetail.itemModul.map((item, idx) => (
                         <tr key={idx}>
-                          <td style={styles.detailTd}>{item.nama}</td>
+                          <td style={styles.detailTd}>
+                            <span>{item.nama}</span>
+                            {item.isPo && (
+                              <span style={{ marginLeft: '6px', fontSize: '10px', fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fde68a', padding: '1px 6px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                                Pre-Order (PO)
+                              </span>
+                            )}
+                          </td>
                           <td style={{ ...styles.detailTd, textAlign: 'center' }}>{item.qty}</td>
                           <td style={{ ...styles.detailTd, textAlign: 'right' }}>{formatRupiah(item.harga)}</td>
                           <td style={{ ...styles.detailTd, textAlign: 'right', fontWeight: '600' }}>
@@ -2450,16 +2466,23 @@ export default function VerifikasiPembayaran() {
                           </td>
                         </tr>
                       ))}
-                      {selectedDetail.metodePengiriman === 'Via Kurir' ? (
+                      {(() => {
+                        const detailOngkir = Number(
+                          selectedDetail.ongkirFlat ??
+                            (selectedDetail.metodePengiriman === 'Via Kurir' ? ONGKIR_FLAT_KURIR : 0)
+                        );
+                        if (detailOngkir <= 0) return null;
+                        return (
                         <tr>
                           <td style={styles.detailTd}>Biaya Kurir</td>
                           <td style={{ ...styles.detailTd, textAlign: 'center' }}>-</td>
-                          <td style={{ ...styles.detailTd, textAlign: 'right' }}>{formatRupiah(ONGKIR_FLAT_KURIR)}</td>
+                          <td style={{ ...styles.detailTd, textAlign: 'right' }}>{formatRupiah(detailOngkir)}</td>
                           <td style={{ ...styles.detailTd, textAlign: 'right', fontWeight: '600' }}>
-                            {formatRupiah(ONGKIR_FLAT_KURIR)}
+                            {formatRupiah(detailOngkir)}
                           </td>
                         </tr>
-                      ) : null}
+                        );
+                      })()}
                       <tr>
                         <td colSpan={3} style={{ ...styles.detailTd, textAlign: 'right', fontWeight: '700' }}>
                           Total:
@@ -2476,7 +2499,14 @@ export default function VerifikasiPembayaran() {
                 <div className="rincian-modul-mobile">
                   {selectedDetail.itemModul.map((item, idx) => (
                     <div key={idx} style={styles.mobileItemCard}>
-                      <div style={styles.mobileItemName}>{item.nama}</div>
+                      <div style={styles.mobileItemName}>
+                        <span>{item.nama}</span>
+                        {item.isPo && (
+                          <span style={{ marginLeft: '6px', fontSize: '10px', fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fde68a', padding: '1px 6px', borderRadius: '4px', whiteSpace: 'nowrap' }}>
+                            Pre-Order (PO)
+                          </span>
+                        )}
+                      </div>
                       <div style={styles.mobileItemBottom}>
                         <span style={styles.mobileItemQtyPrice}>
                           {item.qty} × {formatRupiah(item.harga)}
@@ -2487,17 +2517,24 @@ export default function VerifikasiPembayaran() {
                       </div>
                     </div>
                   ))}
-                  {selectedDetail.metodePengiriman === 'Via Kurir' ? (
+                  {(() => {
+                    const detailOngkir = Number(
+                      selectedDetail.ongkirFlat ??
+                        (selectedDetail.metodePengiriman === 'Via Kurir' ? ONGKIR_FLAT_KURIR : 0)
+                    );
+                    if (detailOngkir <= 0) return null;
+                    return (
                     <div style={styles.mobileItemCard}>
                       <div style={styles.mobileItemName}>Biaya Kurir</div>
                       <div style={styles.mobileItemBottom}>
                         <span style={styles.mobileItemQtyPrice}>Ongkir Flat</span>
                         <span style={styles.mobileItemSubtotal}>
-                          {formatRupiah(ONGKIR_FLAT_KURIR)}
+                          {formatRupiah(detailOngkir)}
                         </span>
                       </div>
                     </div>
-                  ) : null}
+                    );
+                  })()}
                   <div style={styles.mobileTotalRow}>
                     <span style={styles.mobileTotalLabel}>Total:</span>
                     <span style={styles.mobileTotalValue}>
@@ -2510,61 +2547,110 @@ export default function VerifikasiPembayaran() {
               {/* Bukti Transfer Bank */}
               {selectedDetail.metodeBayar === 'Transfer Bank' &&
                 selectedDetail.status !== 'Belum Bayar' && (() => {
-                  const proofHistory = getOrderProofHistory(selectedDetail, contohBuktiTf);
+                  const proofHistory = getOrderProofHistory(selectedDetail);
                   return (
                     <div style={styles.detailSection}>
                       <div style={styles.detailSectionTitle}>
                         {proofHistory.length > 1 ? 'Riwayat Bukti Transfer Bank' : 'Bukti Transfer Bank'}
                       </div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {proofHistory.map((proof, idx) => {
-                          const isProofRejected = proof.status === 'Ditolak';
-                          const isProofApproved = proof.status === 'Disetujui';
-                          return (
-                            <div
-                              key={proof.id || idx}
-                              style={{
-                                ...styles.detailReceiptWrapper,
-                                flexDirection: 'column',
-                                gap: '8px',
-                                borderColor: isProofRejected ? '#fecaca' : isProofApproved ? '#bbf7d0' : '#e2e8f0'
-                              }}
-                            >
-                              {proofHistory.length > 1 && (
-                                <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
-                                  <strong style={{ color: '#1e293b' }}>
-                                    Bukti #{idx + 1}
-                                  </strong>
-                                  <span
-                                    style={{
-                                      fontSize: '11px',
-                                      fontWeight: '700',
-                                      padding: '2px 8px',
-                                      borderRadius: '5px',
-                                      color: isProofRejected ? '#dc2626' : isProofApproved ? '#16a34a' : '#d97706',
-                                      backgroundColor: isProofRejected ? '#fee2e2' : isProofApproved ? '#dcfce7' : '#fef3c7'
+                      {proofHistory.length === 0 ? (
+                        <div style={{ fontSize: '12.5px', color: '#64748b', padding: '10px 12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                          Belum ada bukti transfer yang diunggah oleh santri.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {proofHistory.map((proof, idx) => {
+                            const isProofRejected = proof.status === 'Ditolak';
+                            const isProofApproved = proof.status === 'Disetujui';
+                            const proofImgKey = `${selectedDetail.id}-${proof.id || idx}`;
+                            const isProofBroken = Boolean(failedProofImgs[proofImgKey]);
+                            return (
+                              <div
+                                key={proof.id || idx}
+                                style={{
+                                  ...styles.detailReceiptWrapper,
+                                  flexDirection: 'column',
+                                  gap: '8px',
+                                  borderColor: isProofRejected ? '#fecaca' : isProofApproved ? '#bbf7d0' : '#e2e8f0'
+                                }}
+                              >
+                                {(proofHistory.length > 1 || isProofRejected) && (
+                                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
+                                    <strong style={{ color: '#1e293b' }}>
+                                      Bukti #{idx + 1}
+                                    </strong>
+                                    <span
+                                      style={{
+                                        fontSize: '11px',
+                                        fontWeight: '700',
+                                        padding: '2px 8px',
+                                        borderRadius: '5px',
+                                        color: isProofRejected ? '#dc2626' : isProofApproved ? '#16a34a' : '#d97706',
+                                        backgroundColor: isProofRejected ? '#fee2e2' : isProofApproved ? '#dcfce7' : '#fef3c7'
+                                      }}
+                                    >
+                                      {proof.status}
+                                    </span>
+                                  </div>
+                                )}
+                                {proof.url && !isProofBroken ? (
+                                  <div
+                                    style={{ position: 'relative', width: 'fit-content', cursor: 'pointer' }}
+                                    onClick={() => {
+                                      setLightboxImg(proof.url);
+                                      setLightboxTitle(
+                                        proofHistory.length > 1
+                                          ? `Bukti Transfer #${idx + 1} - ${selectedDetail.id}`
+                                          : `Bukti Transfer - ${selectedDetail.id}`
+                                      );
+                                      setShowLightbox(true);
                                     }}
                                   >
-                                    {proof.status}
-                                  </span>
-                                </div>
-                              )}
-                              <img
-                                src={proof.url}
-                                alt={`Bukti Transfer #${idx + 1}`}
-                                style={styles.detailReceiptImg}
-                              />
-                              {proofHistory.length > 1 && isProofRejected && proof.catatan && (
-                                <div style={{ ...styles.detailRejectAlert, width: '100%', boxSizing: 'border-box' }}>
-                                  <strong>Catatan:</strong> {proof.catatan}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {/* Alasan Ditolak */}
-                      {selectedDetail.alasanPenolakan && (
+                                    <img
+                                      src={proof.url}
+                                      alt={`Bukti Transfer #${idx + 1}`}
+                                      style={{ ...styles.detailReceiptImg, cursor: 'pointer', display: 'block' }}
+                                      onError={() =>
+                                        setFailedProofImgs((prev) => ({ ...prev, [proofImgKey]: true }))
+                                      }
+                                    />
+                                    <div style={styles.zoomBadge}>
+                                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.5">
+                                        <circle cx="11" cy="11" r="8" />
+                                        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                        <line x1="11" y1="8" x2="11" y2="14" />
+                                        <line x1="8" y1="11" x2="14" y2="11" />
+                                      </svg>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div style={{ padding: '24px', color: '#64748b', fontSize: '12.5px', fontWeight: '600' }}>
+                                    Foto bukti transfer tidak tersedia
+                                  </div>
+                                )}
+                                {isProofRejected && (proof.jenisPenolakan || proof.catatan) && (
+                                  <div style={{ ...styles.detailRejectAlert, width: '100%', boxSizing: 'border-box' }}>
+                                    {proof.jenisPenolakan && (
+                                      <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#991b1b', marginBottom: proof.catatan ? '3px' : 0 }}>
+                                        {proof.jenisPenolakan === REJECTION_TYPES.PARTIAL_PAYMENT
+                                          ? 'Nominal transfer kurang'
+                                          : 'Bukti tidak valid / Dana belum masuk'}
+                                      </div>
+                                    )}
+                                    {proof.catatan && (
+                                      <div>
+                                        <strong>Alasan:</strong> {proof.catatan}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {/* Alasan Ditolak (khusus status saat ini Ditolak dan belum ada bukti baru) */}
+                      {selectedDetail.status === 'Ditolak' && selectedDetail.alasanPenolakan && proofHistory.length === 0 && (
                         <div style={styles.detailRejectAlert}>
                           {selectedDetail.jenisPenolakan && (
                             <div style={{ fontSize: '11.5px', fontWeight: '700', color: '#991b1b', marginBottom: '4px' }}>
@@ -2581,11 +2667,18 @@ export default function VerifikasiPembayaran() {
                 })()}
 
               {/* Alasan Ditolak */}
-              {selectedDetail.metodeBayar !== 'Transfer Bank' && selectedDetail.alasanPenolakan && (
+              {selectedDetail.metodeBayar !== 'Transfer Bank' && selectedDetail.status === 'Ditolak' && selectedDetail.alasanPenolakan && (
                 <div style={styles.detailSection}>
                   <div style={styles.detailRejectAlert}>
                     <strong>Alasan Ditolak:</strong> {selectedDetail.alasanPenolakan}
                   </div>
+                </div>
+              )}
+
+              {/* Info COD sudah dikirim/diterima */}
+              {selectedDetail.status === 'Menunggu Verifikasi' && ['Dikirim', 'Selesai'].includes(selectedDetail.statusPengiriman) && (
+                <div style={{ backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '9px 12px', fontSize: '12px', color: '#1d4ed8', fontWeight: '600', lineHeight: '1.45' }}>
+                  COD ({selectedDetail.statusPengiriman}): silakan Setujui saat uang tunai diterima.
                 </div>
               )}
             </div>
@@ -2600,52 +2693,20 @@ export default function VerifikasiPembayaran() {
                 {selectedDetail.status === 'Menunggu Verifikasi' ? 'Batal' : 'Tutup'}
               </button>
 
-              {/* Tombol Lihat Invoice */}
-              {selectedDetail.status !== 'Ditolak' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const detail = selectedDetail;
-                    setSelectedDetail(null);
-                    setSelectedInvoice(detail);
-                  }}
-                  className="btn-secondary-outline"
-                  style={styles.btnModalInvoice}
-                >
-                  <DescriptionOutlinedIcon sx={{ fontSize: 18 }} />
-                  <span>Lihat Invoice</span>
-                </button>
-              )}
-
-              {/* Tombol Lihat Kuitansi */}
-              {selectedDetail.status === 'Disetujui' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const detail = selectedDetail;
-                    setSelectedDetail(null);
-                    setSelectedKwitansi(detail);
-                  }}
-                  className="btn-secondary-outline"
-                  style={styles.btnModalKwitansi}
-                >
-                  <ReceiptLongOutlinedIcon sx={{ fontSize: 18 }} />
-                  <span>Lihat Kuitansi</span>
-                </button>
-              )}
-
               {/* Tombol Aksi */}
               {selectedDetail.status === 'Menunggu Verifikasi' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenTolakModal(selectedDetail)}
-                    className="btn-danger-red"
-                    style={styles.btnModalReject}
-                  >
-                    <CancelOutlinedIcon sx={{ fontSize: 18 }} />
-                    <span>Tolak</span>
-                  </button>
+                  {!['Dikirim', 'Selesai'].includes(selectedDetail.statusPengiriman) && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenTolakModal(selectedDetail)}
+                      className="btn-danger-red"
+                      style={styles.btnModalReject}
+                    >
+                      <CancelOutlinedIcon sx={{ fontSize: 18 }} />
+                      <span>Tolak</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -2658,6 +2719,28 @@ export default function VerifikasiPembayaran() {
                   </button>
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIGHTBOX BUKTI TRANSFER */}
+      {showLightbox && (
+        <div style={styles.lightboxOverlay} onClick={() => setShowLightbox(false)}>
+          <div style={styles.lightboxContent} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.lightboxHeader}>
+              <span style={styles.lightboxTitle}>{lightboxTitle}</span>
+              <button
+                type="button"
+                onClick={() => setShowLightbox(false)}
+                className="btn-modal-close-icon"
+                style={styles.lightboxCloseBtn}
+              >
+                <CloseOutlinedIcon sx={{ fontSize: 20 }} />
+              </button>
+            </div>
+            <div style={styles.lightboxImgWrap}>
+              <img src={lightboxImg} alt="Bukti Transfer Penuh" style={styles.lightboxImg} />
             </div>
           </div>
         </div>
@@ -2966,6 +3049,38 @@ const styles = {
     fontWeight: '700',
     letterSpacing: '0.4px',
     border: '1px solid #2563eb',
+    whiteSpace: 'nowrap',
+    boxSizing: 'border-box'
+  },
+  statusDibatalkan: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '140px',
+    height: '28px',
+    backgroundColor: '#f1f5f9',
+    color: '#64748b',
+    borderRadius: '6px',
+    fontSize: '11.5px',
+    fontWeight: '700',
+    letterSpacing: '0.4px',
+    border: '1px solid #cbd5e1',
+    whiteSpace: 'nowrap',
+    boxSizing: 'border-box'
+  },
+  statusKedaluwarsa: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '140px',
+    height: '28px',
+    backgroundColor: '#ffedd5',
+    color: '#c2410c',
+    borderRadius: '6px',
+    fontSize: '11.5px',
+    fontWeight: '700',
+    letterSpacing: '0.4px',
+    border: '1px solid #ea580c',
     whiteSpace: 'nowrap',
     boxSizing: 'border-box'
   },
@@ -3880,5 +3995,73 @@ const styles = {
     fontStyle: 'italic',
     color: '#92400e',
     marginTop: '2px'
+  },
+  zoomBadge: {
+    position: 'absolute',
+    bottom: '8px',
+    right: '8px',
+    width: '28px',
+    height: '28px',
+    borderRadius: '50%',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    pointerEvents: 'none'
+  },
+  lightboxOverlay: {
+    position: 'fixed',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10008,
+    padding: '20px'
+  },
+  lightboxContent: {
+    maxWidth: '90vw',
+    maxHeight: '90vh',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#ffffff',
+    borderRadius: '12px',
+    overflow: 'hidden'
+  },
+  lightboxHeader: {
+    padding: '12px 18px',
+    borderBottom: '1px solid #e2e8f0',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc'
+  },
+  lightboxTitle: {
+    fontSize: '13.5px',
+    fontWeight: '700',
+    color: '#0f291e'
+  },
+  lightboxCloseBtn: {
+    border: 'none',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    color: '#64748b',
+    padding: '4px'
+  },
+  lightboxImgWrap: {
+    padding: '16px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0f172a',
+    overflow: 'auto'
+  },
+  lightboxImg: {
+    maxWidth: '100%',
+    maxHeight: '75vh',
+    objectFit: 'contain'
   }
 };
