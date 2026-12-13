@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS `modul` (
   `stok_tersedia` INT GENERATED ALWAYS AS (GREATEST(0, `stok_fisik` - `stok_reserved`)) STORED,
   `status` ENUM('Tersedia', 'Habis', 'Stok Menipis') NOT NULL DEFAULT 'Tersedia',
   `cover` VARCHAR(255) DEFAULT NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (`jenis_id`) REFERENCES `jenis_modul`(`id`) ON DELETE RESTRICT
 );

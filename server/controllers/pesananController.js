@@ -572,7 +572,7 @@ export const createPesanan = async (req, res) => {
     await connection.beginTransaction();
 
     const [modulRows] = await connection.query(
-      'SELECT id, judul_modul, harga_jual, stok_fisik, stok_reserved, stok_tersedia FROM modul WHERE id IN (?) FOR UPDATE',
+      'SELECT id, judul_modul, harga_jual, stok_fisik, stok_reserved, stok_tersedia, is_active FROM modul WHERE id IN (?) FOR UPDATE',
       [modulIds]
     );
 
@@ -584,6 +584,15 @@ export const createPesanan = async (req, res) => {
         return res.status(404).json({
           status: 'error',
           message: `Modul dengan ID ${modulId} tidak ditemukan.`,
+        });
+      }
+      const targetModul = modulMap.get(modulId);
+      if (targetModul.is_active !== undefined && Number(targetModul.is_active) === 0) {
+        await connection.rollback();
+        cleanupUploadedFile();
+        return res.status(400).json({
+          status: 'error',
+          message: `Modul "${targetModul.judul_modul}" sedang nonaktif dan tidak dapat dipesan.`,
         });
       }
     }

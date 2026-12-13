@@ -12,7 +12,10 @@ import RemoveShoppingCartOutlinedIcon from '@mui/icons-material/RemoveShoppingCa
 import { Checkbox } from '@mui/material';
 
 const MAX_PO_QTY = 100;
-const isPoItem = (item) => !!item?.isPo || (item?.stok !== undefined && Number(item.stok) <= 0);
+const isInactiveItem = (item) =>
+  item?.isActive === false || item?.is_active === false || Number(item?.is_active) === 0;
+const isPoItem = (item) =>
+  !isInactiveItem(item) && (!!item?.isPo || (item?.stok !== undefined && Number(item.stok) <= 0));
 const getMaxQty = (item) => (isPoItem(item) ? MAX_PO_QTY : Math.max(1, Number(item?.stok) || 1));
 
 export default function Keranjang() {
@@ -88,7 +91,7 @@ export default function Keranjang() {
       setCartItems(
         serverItems.map((it) => ({
           ...it,
-          checked: initialCheckedIds.has(it.id),
+          checked: !isInactiveItem(it) && initialCheckedIds.has(it.id),
         }))
       );
     } catch (err) {
@@ -117,20 +120,26 @@ export default function Keranjang() {
   };
 
   // Hitung item yang dicentang
-  const checkedItems = cartItems.filter((item) => item.checked);
+  const activeCartItems = cartItems.filter((item) => !isInactiveItem(item));
+  const checkedItems = cartItems.filter((item) => !isInactiveItem(item) && item.checked);
   const checkedCount = checkedItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
   const checkedTotalHarga = checkedItems.reduce(
     (sum, item) => sum + item.hargaJual * (Number(item.qty) || 0),
     0
   );
 
-  const isAllChecked = cartItems.length > 0 && cartItems.every((item) => item.checked);
+  const isAllChecked = activeCartItems.length > 0 && activeCartItems.every((item) => item.checked);
   const isSomeChecked = checkedItems.length > 0 && !isAllChecked;
 
   // Toggle centang item (pisahkan Ready Stock vs Pre-Order)
   const handleToggleItemCheck = (modulId, checked) => {
     const targetItem = cartItems.find((item) => item.id === modulId);
     if (!targetItem) return;
+
+    if (isInactiveItem(targetItem)) {
+      showToast('Modul ini sedang nonaktif dan tidak tersedia untuk dipesan.', 'error');
+      return;
+    }
 
     const nextChecked = typeof checked === 'boolean' ? checked : !targetItem.checked;
     if (nextChecked && checkedItems.length > 0) {
@@ -148,12 +157,14 @@ export default function Keranjang() {
 
   // Toggle pilih semua (mengikuti kelompok Ready Stock atau PO jika keranjang campuran)
   const handleToggleSelectAll = (checked) => {
-    const hasReady = cartItems.some((item) => !isPoItem(item));
-    const hasPo = cartItems.some((item) => isPoItem(item));
+    const hasReady = activeCartItems.some((item) => !isPoItem(item));
+    const hasPo = activeCartItems.some((item) => isPoItem(item));
 
     if (!hasReady || !hasPo) {
       const nextVal = typeof checked === 'boolean' ? checked : !isAllChecked;
-      setCartItems((prev) => prev.map((item) => ({ ...item, checked: nextVal })));
+      setCartItems((prev) =>
+        prev.map((item) => ({ ...item, checked: isInactiveItem(item) ? false : nextVal }))
+      );
       return;
     }
 
@@ -163,8 +174,8 @@ export default function Keranjang() {
     }
 
     const targetIsPo = checkedItems.length > 0 ? isPoItem(checkedItems[0]) : false;
-    const sameTypeItems = cartItems.filter((item) => isPoItem(item) === targetIsPo);
-    const allSameTypeChecked = sameTypeItems.every((item) => item.checked);
+    const sameTypeItems = activeCartItems.filter((item) => isPoItem(item) === targetIsPo);
+    const allSameTypeChecked = sameTypeItems.length > 0 && sameTypeItems.every((item) => item.checked);
 
     if (allSameTypeChecked) {
       setCartItems((prev) => prev.map((item) => ({ ...item, checked: false })));
@@ -174,7 +185,7 @@ export default function Keranjang() {
     setCartItems((prev) =>
       prev.map((item) => ({
         ...item,
-        checked: isPoItem(item) === targetIsPo,
+        checked: !isInactiveItem(item) && isPoItem(item) === targetIsPo,
       }))
     );
     showToast('Modul Ready Stock dan Pre-Order (PO) harus di-checkout secara terpisah.', 'error');
@@ -545,27 +556,39 @@ export default function Keranjang() {
 
                   {/* Daftar item */}
                   <div className="cart-table-body" style={styles.tableBody}>
-                    {cartItems.map((item) => (
+                    {cartItems.map((item) => {
+                      const inactive = isInactiveItem(item);
+                      return (
                       <div
                         key={item.id}
                         className="cart-item-row"
                         style={{
                           ...styles.tableItemRow,
-                          backgroundColor: item.checked ? '#ffffff' : '#fcfdfd'
+                          backgroundColor: inactive ? '#f8fafc' : (item.checked ? '#ffffff' : '#fcfdfd'),
+                          opacity: inactive ? 0.72 : 1
                         }}
                       >
                         {/* Checkbox */}
                         <div className="cart-col-checkbox" style={styles.colCheckbox}>
-                          <Checkbox
-                            size="small"
-                            checked={!!item.checked}
-                            onChange={(e) => handleToggleItemCheck(item.id, e.target.checked)}
-                            sx={{
-                              color: '#23573c',
-                              '&.Mui-checked': { color: '#23573c' },
-                              padding: '4px'
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              cursor: inactive ? 'not-allowed' : 'pointer'
                             }}
-                          />
+                          >
+                            <Checkbox
+                              size="small"
+                              disabled={inactive}
+                              checked={!inactive && !!item.checked}
+                              onChange={(e) => handleToggleItemCheck(item.id, e.target.checked)}
+                              sx={{
+                                color: '#23573c',
+                                '&.Mui-checked': { color: '#23573c' },
+                                padding: '4px',
+                                pointerEvents: inactive ? 'none' : 'auto'
+                              }}
+                            />
+                          </span>
                         </div>
 
                         {/* Info modul */}
@@ -588,7 +611,11 @@ export default function Keranjang() {
                           <div style={styles.itemDetailWrap}>
                             <span style={styles.itemKategori}>{item.kategori}</span>
                             <h4 style={styles.itemTitle}>{item.nama}</h4>
-                            {item.isPo || (item.stok !== undefined && item.stok <= 0) ? (
+                            {inactive ? (
+                              <span style={{ fontSize: '11px', fontWeight: '700', color: '#dc2626', backgroundColor: '#fef2f2', border: '1px solid #fecaca', padding: '2px 7px', borderRadius: '4px', display: 'inline-block', width: 'fit-content', marginTop: '3px' }}>
+                                Modul tidak tersedia
+                              </span>
+                            ) : item.isPo || (item.stok !== undefined && item.stok <= 0) ? (
                               <span style={{ fontSize: '11px', fontWeight: '700', color: '#b45309', backgroundColor: '#fef3c7', border: '1px solid #fde68a', padding: '2px 7px', borderRadius: '4px', display: 'inline-block', width: 'fit-content', marginTop: '3px' }}>
                                 Pre-Order (PO)
                               </span>
@@ -608,15 +635,15 @@ export default function Keranjang() {
                           <div style={styles.stepperContainer}>
                             <button
                               type="button"
-                              disabled={!!updatingIds[item.id] || Number(item.qty) <= 1}
+                              disabled={inactive || !!updatingIds[item.id] || Number(item.qty) <= 1}
                               onClick={() =>
                                 handleUpdateCartQty(item.id, (Number(item.qty) || 1) - 1)
                               }
                               className="btn-stepper-qty"
                               style={{
                                 ...styles.btnStepper,
-                                opacity: (!!updatingIds[item.id] || Number(item.qty) <= 1) ? 0.35 : 1,
-                                cursor: (!!updatingIds[item.id] || Number(item.qty) <= 1) ? 'not-allowed' : 'pointer'
+                                opacity: (inactive || !!updatingIds[item.id] || Number(item.qty) <= 1) ? 0.35 : 1,
+                                cursor: (inactive || !!updatingIds[item.id] || Number(item.qty) <= 1) ? 'not-allowed' : 'pointer'
                               }}
                               aria-label="Kurangi"
                             >
@@ -626,8 +653,10 @@ export default function Keranjang() {
                               type="text"
                               inputMode="numeric"
                               pattern="[0-9]*"
+                              disabled={inactive}
                               value={item.qty}
                               onChange={(e) => {
+                                if (inactive) return;
                                 const val = e.target.value.replace(/[^0-9]/g, '');
                                 handleUpdateCartQty(
                                   item.id,
@@ -641,6 +670,7 @@ export default function Keranjang() {
                                 }
                               }}
                               onBlur={() => {
+                                if (inactive) return;
                                 clearQtyDebounce(item.id);
                                 const target = !item.qty || Number(item.qty) < 1 ? 1 : Number(item.qty);
                                 const clampedTarget = Math.max(1, Math.min(target, getMaxQty(item)));
@@ -649,13 +679,17 @@ export default function Keranjang() {
                                 }
                                 handleUpdateCartQty(item.id, clampedTarget, true);
                               }}
-                              style={styles.stepperInput}
+                              style={{
+                                ...styles.stepperInput,
+                                ...(inactive ? { cursor: 'not-allowed', color: '#94a3b8' } : {})
+                              }}
                               aria-label="Jumlah"
                             />
                             <button
                               type="button"
-                              disabled={!!updatingIds[item.id]}
+                              disabled={inactive || !!updatingIds[item.id]}
                               onClick={() => {
+                                if (inactive) return;
                                 const po = isPoItem(item);
                                 const maxQty = getMaxQty(item);
                                 if (Number(item.qty) >= maxQty) {
@@ -672,8 +706,8 @@ export default function Keranjang() {
                               className="btn-stepper-qty"
                               style={{
                                 ...styles.btnStepper,
-                                opacity: (!!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 0.35 : 1,
-                                cursor: (!!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 'not-allowed' : 'pointer'
+                                opacity: (inactive || !!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 0.35 : 1,
+                                cursor: (inactive || !!updatingIds[item.id] || Number(item.qty) >= getMaxQty(item)) ? 'not-allowed' : 'pointer'
                               }}
                               aria-label="Tambah"
                             >
@@ -704,7 +738,8 @@ export default function Keranjang() {
                           </button>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>

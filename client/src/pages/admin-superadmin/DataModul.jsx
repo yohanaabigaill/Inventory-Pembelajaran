@@ -140,7 +140,8 @@ const STATUS_OPTIONS = [
   'Semua Status',
   'Tersedia',
   'Stok Menipis',
-  'Habis'
+  'Habis',
+  'Nonaktif'
 ];
 
 // Nilai awal form data
@@ -194,8 +195,9 @@ export default function DataModul() {
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [formErrors, setFormErrors] = useState(INITIAL_FORM_ERRORS);
 
-  // Konfirmasi Hapus
+  // Konfirmasi Hapus & Nonaktif
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [statusConfirmModul, setStatusConfirmModul] = useState(null);
 
   // Sidebar Responsif
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -401,6 +403,44 @@ export default function DataModul() {
     setDeleteConfirmId(null);
   };
 
+  // Modal Nonaktifkan / Aktifkan Modul
+  const handleRequestToggleStatus = (modul) => {
+    setStatusConfirmModul(modul);
+  };
+
+  const handleConfirmToggleStatus = async () => {
+    if (!statusConfirmModul || isSubmitting) return;
+
+    setIsSubmitting(true);
+    try {
+      const nextActive = !isModulActive(statusConfirmModul);
+      const res = await apiRequest(`/api/modul/${statusConfirmModul.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      if (res?.data) {
+        setModulList(prev =>
+          prev.map(item => (item.id === statusConfirmModul.id ? res.data : item))
+        );
+      }
+      setStatusConfirmModul(null);
+      showNotification(
+        res?.message || (nextActive ? 'Modul berhasil diaktifkan kembali!' : 'Modul berhasil dinonaktifkan!'),
+        'success'
+      );
+    } catch (err) {
+      setStatusConfirmModul(null);
+      showNotification(err.message || 'Gagal mengubah status modul.', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCancelToggleStatus = () => {
+    if (isSubmitting) return;
+    setStatusConfirmModul(null);
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     if (isSubmitting) return;
@@ -517,8 +557,15 @@ export default function DataModul() {
     }
   };
 
-  // Helper status dinamis berdasarkan ketersediaan stok
+  const isModulActive = (item) => {
+    if (item?.isActive !== undefined) return Boolean(item.isActive);
+    if (item?.is_active !== undefined) return Boolean(Number(item.is_active));
+    return true;
+  };
+
+  // Helper status dinamis berdasarkan status aktif & ketersediaan stok
   const getDynamicStatus = (item) => {
+    if (!isModulActive(item)) return 'Nonaktif';
     const tersedia = getStokTersedia(item);
     if (tersedia === 0) return 'Habis';
     if (tersedia <= 5) return 'Stok Menipis';
@@ -726,7 +773,9 @@ export default function DataModul() {
 
                         {/* Status */}
                         <td style={styles.td}>
-                          {getDynamicStatus(item) === 'Habis' ? (
+                          {getDynamicStatus(item) === 'Nonaktif' ? (
+                            <span style={styles.statusNonaktifNoDot}>Nonaktif</span>
+                          ) : getDynamicStatus(item) === 'Habis' ? (
                             <span style={styles.statusHabisNoDot}>Habis</span>
                           ) : getDynamicStatus(item) === 'Stok Menipis' ? (
                             <span style={styles.statusMenipisNoDot}>Stok Menipis</span>
@@ -740,6 +789,7 @@ export default function DataModul() {
                           <div style={styles.actionFlex}>
                             <button
                               onClick={() => handleOpenEdit(item)}
+                              title="Edit Modul"
                               className="btn-action-edit"
                               style={styles.btnActionEdit}
                             >
@@ -749,7 +799,26 @@ export default function DataModul() {
                               </svg>
                             </button>
                             <button
+                              onClick={() => handleRequestToggleStatus(item)}
+                              title={isModulActive(item) ? 'Nonaktifkan Modul' : 'Aktifkan Modul'}
+                              style={isModulActive(item) ? styles.btnActionDeactivate : styles.btnActionActivate}
+                            >
+                              {isModulActive(item) ? (
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                                  <line x1="1" y1="1" x2="23" y2="23" />
+                                </svg>
+                              ) : (
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                                  <circle cx="12" cy="12" r="3" />
+                                </svg>
+                              )}
+                            </button>
+                            <button
                               onClick={() => handleRequestDelete(item.id)}
+                              title="Hapus Modul"
                               className="btn-action-delete"
                               style={styles.btnActionDelete}
                             >
@@ -1030,6 +1099,60 @@ export default function DataModul() {
           </div>
         </div>
       )}
+
+      {/* Modal Nonaktifkan / Aktifkan Modul */}
+      {statusConfirmModul && (
+        <div style={styles.modalOverlay} onClick={handleCancelToggleStatus}>
+          <div style={styles.deleteModalContent} onClick={(e) => e.stopPropagation()}>
+            <div
+              style={{
+                ...styles.deleteIconWrapper,
+                backgroundColor: isModulActive(statusConfirmModul) ? '#fef3c7' : '#dcfce7'
+              }}
+            >
+              {isModulActive(statusConfirmModul) ? (
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#d97706" strokeWidth="2">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+              ) : (
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
+            </div>
+            <h3 style={styles.deleteModalTitle}>
+              {isModulActive(statusConfirmModul) ? 'Nonaktifkan Modul' : 'Aktifkan Modul'}
+            </h3>
+            <p style={styles.deleteModalText}>
+              {isModulActive(statusConfirmModul)
+                ? `Apakah Anda yakin ingin menonaktifkan modul "${statusConfirmModul.nama || statusConfirmModul.judul_modul}"?`
+                : `Apakah Anda yakin ingin mengaktifkan kembali modul "${statusConfirmModul.nama || statusConfirmModul.judul_modul}"?`}
+            </p>
+            <div style={styles.deleteModalActions}>
+              <button disabled={isSubmitting} onClick={handleCancelToggleStatus} className="btn-secondary-outline" style={styles.btnDeleteCancel}>
+                Batal
+              </button>
+              <button
+                disabled={isSubmitting}
+                onClick={handleConfirmToggleStatus}
+                style={{
+                  ...styles.btnDeleteConfirm,
+                  backgroundColor: isModulActive(statusConfirmModul) ? '#d97706' : '#23573c'
+                }}
+              >
+                {isSubmitting
+                  ? 'Memproses...'
+                  : isModulActive(statusConfirmModul)
+                  ? 'Nonaktifkan'
+                  : 'Aktifkan'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1219,6 +1342,12 @@ const styles = {
     color: '#dc2626',
     border: '1px solid #dc2626'
   },
+  statusNonaktifNoDot: {
+    ...baseStatusBadge,
+    backgroundColor: '#f1f5f9',
+    color: '#475569',
+    border: '1px solid #94a3b8'
+  },
 
   actionFlex: {
     display: 'flex',
@@ -1229,6 +1358,22 @@ const styles = {
   btnActionEdit: {
     backgroundColor: '#f0f5f2',
     color: '#23573c',
+    border: 'none',
+    padding: '6px',
+    borderRadius: '6px',
+    cursor: 'pointer'
+  },
+  btnActionDeactivate: {
+    backgroundColor: '#fef3c7',
+    color: '#d97706',
+    border: 'none',
+    padding: '6px',
+    borderRadius: '6px',
+    cursor: 'pointer'
+  },
+  btnActionActivate: {
+    backgroundColor: '#dcfce7',
+    color: '#16a34a',
     border: 'none',
     padding: '6px',
     borderRadius: '6px',
