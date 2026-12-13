@@ -17,7 +17,8 @@ const formatCartRow = (row) => {
       : Math.max(0, stokFisik - stokReserved);
   const hargaJual = Number(row.harga_jual ?? 0);
   const jumlah = Number(row.jumlah ?? 1);
-  const isPo = stokTersedia === 0;
+  const isActive = row.is_active === undefined || row.is_active === null ? true : Boolean(Number(row.is_active));
+  const isPo = isActive && stokTersedia === 0;
 
   return {
     keranjang_id: row.keranjang_id,
@@ -35,6 +36,8 @@ const formatCartRow = (row) => {
     stok: stokTersedia,
     stokTersedia,
     stok_tersedia: stokTersedia,
+    isActive,
+    is_active: isActive,
     isPo,
     qty: jumlah,
     jumlah,
@@ -45,7 +48,7 @@ const formatCartRow = (row) => {
 const loadUserCart = async (executor, userId) => {
   const [rows] = await executor.query(
     `SELECT k.id AS keranjang_id, k.modul_id, k.jumlah, k.subtotal,
-            m.judul_modul, m.harga_jual, m.stok_fisik, m.stok_reserved, m.stok_tersedia, m.cover,
+            m.judul_modul, m.harga_jual, m.stok_fisik, m.stok_reserved, m.stok_tersedia, m.cover, m.is_active,
             jm.nama_jenis
      FROM keranjang k
      INNER JOIN modul m ON k.modul_id = m.id
@@ -124,7 +127,7 @@ export const addToKeranjang = async (req, res) => {
     await connection.beginTransaction();
 
     const [modulRows] = await connection.query(
-      'SELECT id, harga_jual, stok_fisik, stok_reserved, stok_tersedia FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
+      'SELECT id, harga_jual, stok_fisik, stok_reserved, stok_tersedia, is_active FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
       [modulId]
     );
     if (modulRows.length === 0) {
@@ -136,6 +139,13 @@ export const addToKeranjang = async (req, res) => {
     }
 
     const modul = modulRows[0];
+    if (modul.is_active !== undefined && Number(modul.is_active) === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'Modul sedang nonaktif dan tidak dapat dipesan.',
+      });
+    }
     const stokTersedia = Math.max(
       0,
       Number(modul.stok_tersedia ?? (Number(modul.stok_fisik ?? 0) - Number(modul.stok_reserved ?? 0)))
@@ -245,7 +255,7 @@ export const updateKeranjangItem = async (req, res) => {
     }
 
     const [modulRows] = await connection.query(
-      'SELECT id, harga_jual, stok_fisik, stok_reserved, stok_tersedia FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
+      'SELECT id, harga_jual, stok_fisik, stok_reserved, stok_tersedia, is_active FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
       [modulId]
     );
     if (modulRows.length === 0) {
@@ -257,6 +267,13 @@ export const updateKeranjangItem = async (req, res) => {
     }
 
     const modul = modulRows[0];
+    if (modul.is_active !== undefined && Number(modul.is_active) === 0) {
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'Modul sedang nonaktif dan tidak dapat dipesan.',
+      });
+    }
     const stokTersedia = Math.max(
       0,
       Number(modul.stok_tersedia ?? (Number(modul.stok_fisik ?? 0) - Number(modul.stok_reserved ?? 0)))

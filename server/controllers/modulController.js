@@ -5,6 +5,26 @@ const MAX_JUDUL_LENGTH = 150;
 const MIN_PRICE_RUPIAH = 1000;
 const STOK_MENIPIS_THRESHOLD = 5;
 
+let modulActiveColumnChecked = false;
+const ensureModulActiveColumn = async () => {
+  if (modulActiveColumnChecked) return;
+  try {
+    const [cols] = await pool.query(
+      `SELECT COLUMN_NAME
+       FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'modul' AND COLUMN_NAME = 'is_active'`
+    );
+    if (cols.length === 0) {
+      await pool.query(
+        'ALTER TABLE modul ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER cover'
+      );
+    }
+    modulActiveColumnChecked = true;
+  } catch (err) {
+    console.error('Ensure modul.is_active column error:', err);
+  }
+};
+
 const parsePositiveId = (rawId) => {
   const id = Number(rawId);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -44,6 +64,8 @@ const formatModulRow = (row) => {
     stok_tersedia: stokTersedia,
     status: row.status,
     cover: row.cover || null,
+    isActive: row.is_active === undefined || row.is_active === null ? true : Boolean(Number(row.is_active)),
+    is_active: row.is_active === undefined || row.is_active === null ? true : Boolean(Number(row.is_active)),
     created_at: row.created_at,
   };
 };
@@ -106,20 +128,27 @@ const validateModulPayload = (body = {}, { requireStok = true } = {}) => {
 
 export const getAllModul = async (req, res) => {
   try {
+    await ensureModulActiveColumn();
     const search = String(req.query.search ?? '').trim();
     const jenisId = parsePositiveId(req.query.jenis_id);
     const status = String(req.query.status ?? '').trim();
+    const onlyActive =
+      req.user?.role === 'santri' ||
+      String(req.query.only_active ?? '').toLowerCase() === 'true';
 
     let query = `
       SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
              m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
-             m.stok_tersedia, m.status, m.cover, m.created_at
+             m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
       FROM modul m
       INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
       WHERE 1=1
     `;
     const params = [];
 
+    if (onlyActive) {
+      query += ' AND m.is_active = 1';
+    }
     if (search) {
       query += ' AND m.judul_modul LIKE ?';
       params.push(`%${search}%`);
@@ -128,8 +157,10 @@ export const getAllModul = async (req, res) => {
       query += ' AND m.jenis_id = ?';
       params.push(jenisId);
     }
-    if (status && ['Tersedia', 'Stok Menipis', 'Habis'].includes(status)) {
-      query += ' AND m.status = ?';
+    if (status === 'Nonaktif') {
+      query += ' AND m.is_active = 0';
+    } else if (status && ['Tersedia', 'Stok Menipis', 'Habis'].includes(status)) {
+      query += ' AND m.is_active = 1 AND m.status = ?';
       params.push(status);
     }
 
@@ -159,10 +190,11 @@ export const getModulById = async (req, res) => {
       });
     }
 
+    await ensureModulActiveColumn();
     const [rows] = await pool.query(
       `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
-              m.stok_tersedia, m.status, m.cover, m.created_at
+              m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
        WHERE m.id = ? LIMIT 1`,
@@ -456,6 +488,59 @@ export const deleteModul = async (req, res) => {
     return res.status(500).json({
       status: 'error',
       message: 'Terjadi kesalahan saat menghapus modul.',
+    });
+  }
+};
+
+// Nonaktifkan atau aktifkan kembali modul
+export const toggleModulStatus = async (req, res) => {
+  try {
+    await ensureModulActiveColumn();
+    const id = parsePositiveId(req.params.id);
+    if (!id) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'ID modul tidak valid.',
+      });
+    }
+
+    const [rows] = await pool.query(
+      'SELECT id, is_active FROM modul WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'Data modul tidak ditemukan.',
+      });
+    }
+
+    const currentActive = Boolean(Number(rows[0].is_active ?? 1));
+    const nextActive =
+      typeof req.body?.is_active === 'boolean' ? req.body.is_active : !currentActive;
+
+    await pool.query('UPDATE modul SET is_active = ? WHERE id = ?', [nextActive ? 1 : 0, id]);
+
+    const [updatedRows] = await pool.query(
+      `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
+              m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
+              m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
+       FROM modul m
+       INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
+       WHERE m.id = ? LIMIT 1`,
+      [id]
+    );
+
+    return res.json({
+      status: 'success',
+      message: nextActive ? 'Modul berhasil diaktifkan kembali!' : 'Modul berhasil dinonaktifkan!',
+      data: formatModulRow(updatedRows[0]),
+    });
+  } catch (error) {
+    console.error('Toggle modul status error:', error);
+    return res.status(500).json({
+      status: 'error',
+      message: 'Terjadi kesalahan saat mengubah status modul.',
     });
   }
 };

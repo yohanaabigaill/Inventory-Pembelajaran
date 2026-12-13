@@ -85,12 +85,30 @@ export const updateProfile = async (req, res) => {
         });
       }
 
+      if (!nextNoHp.startsWith('08')) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'noHp',
+          message: 'No. WhatsApp / HP harus diawali dengan 08.',
+        });
+      }
+
       if (nextNoHp.length < 10) {
         if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
         return res.status(400).json({
           status: 'error',
           field: 'noHp',
           message: 'No. WhatsApp minimal 10 digit.',
+        });
+      }
+
+      if (!nextAlamat) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'alamat',
+          message: 'Alamat wajib diisi.',
         });
       }
     }

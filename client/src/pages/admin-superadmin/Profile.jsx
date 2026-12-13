@@ -247,8 +247,13 @@ export default function Profile() {
       }
       if (!editPhone.trim()) {
         newErrors.noHp = 'No. WhatsApp / HP wajib diisi';
-      } else if (editPhone.length < 10) {
-        newErrors.noHp = 'No. WhatsApp minimal 10 digit';
+      } else if (!editPhone.trim().startsWith('08')) {
+        newErrors.noHp = 'No. WhatsApp / HP harus diawali dengan 08';
+      } else if (editPhone.trim().length < 10) {
+        newErrors.noHp = 'No. WhatsApp/HP minimal 10 digit';
+      }
+      if (!editAddress.trim()) {
+        newErrors.alamat = 'Alamat wajib diisi';
       }
     }
 
@@ -282,6 +287,7 @@ export default function Profile() {
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
+      showToast('Silakan lengkapi data terlebih dahulu', 'error');
       return;
     }
 
@@ -726,14 +732,19 @@ export default function Profile() {
                               ...styles.inputIcon,
                               top: '14px',
                               transform: 'none',
-                              color: '#23573c'
+                              color: errors.alamat ? '#ef4444' : '#23573c'
                             }}
                           />
                           <textarea
                             id="input-edit-alamat"
                             rows={3}
                             value={editAddress}
-                            onChange={(e) => setEditAddress(e.target.value)}
+                            onChange={(e) => {
+                              setEditAddress(e.target.value);
+                              if (errors.alamat) {
+                                setErrors((prev) => ({ ...prev, alamat: '' }));
+                              }
+                            }}
                             style={{
                               ...styles.inputField,
                               minHeight: '84px',
@@ -742,11 +753,14 @@ export default function Profile() {
                               resize: 'vertical',
                               fontFamily: 'inherit',
                               lineHeight: '1.5',
-                              borderColor: '#23573c'
+                              borderColor: errors.alamat ? '#ef4444' : '#23573c'
                             }}
                             placeholder="Masukkan alamat lengkap"
                           />
                         </div>
+                        {errors.alamat && (
+                          <span style={styles.errorText}>{errors.alamat}</span>
+                        )}
                       </div>
                     </>
                   )}
