@@ -1023,6 +1023,7 @@ function DetailPengirimanModal({
   setSelectedDetail,
   pengirimanList,
   shippingLock,
+  isSaving,
   onClose,
   onSave,
   onPreviewProof
@@ -1204,6 +1205,23 @@ function DetailPengirimanModal({
           <div style={styles.detailSection}>
             <div style={styles.detailSectionTitle}>Rincian Modul</div>
 
+            {selectedDetail.has_kurang_stok && originalStatus === 'Perlu Dikirim' && (
+              <div
+                style={{
+                  marginBottom: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#991b1b',
+                  fontSize: '12.5px',
+                  lineHeight: '1.45',
+                }}
+              >
+                Stok fisik beberapa modul non-PO saat ini kurang dari jumlah pesanan (kekurangan {selectedDetail.total_kekurangan_stok || 0} pcs). Lakukan penambahan stok sebelum mengirim.
+              </div>
+            )}
+
             {/* Desktop Table */}
             <div className="rincian-modul-desktop" style={{ overflowX: 'auto', width: '100%', WebkitOverflowScrolling: 'touch' }}>
               <table style={styles.detailItemTable}>
@@ -1310,11 +1328,16 @@ function DetailPengirimanModal({
 
           <button
             type="button"
+            disabled={isSaving}
             onClick={() => onSave(selectedDetail)}
             className="btn-primary-green"
-            style={styles.btnModalSave}
+            style={{
+              ...styles.btnModalSave,
+              opacity: isSaving ? 0.65 : 1,
+              cursor: isSaving ? 'not-allowed' : 'pointer',
+            }}
           >
-            Simpan
+            {isSaving ? 'Menyimpan...' : 'Simpan'}
           </button>
         </div>
       </div>
@@ -1326,7 +1349,9 @@ function DetailPengirimanModal({
 export default function StatusPengiriman() {
   const navigate = useNavigate();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [pengirimanList, setPengirimanList] = useState(INITIAL_PENGIRIMAN);
+  const [pengirimanList, setPengirimanList] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [metodeFilter, setMetodeFilter] = useState('Semua Metode');
@@ -1347,17 +1372,26 @@ export default function StatusPengiriman() {
 
   useEffect(() => {
     let isMounted = true;
-    const fetchShippingLock = async () => {
+    const fetchInitialData = async () => {
+      setIsLoading(true);
       try {
-        const res = await apiRequest('/api/stok-opname/shipping-lock');
+        const [pengirimanRes, lockRes] = await Promise.all([
+          apiRequest('/api/pengiriman'),
+          apiRequest('/api/stok-opname/shipping-lock').catch(() => null),
+        ]);
         if (!isMounted) return;
-        if (res?.data) {
-          setShippingLock(res.data);
+        setPengirimanList(Array.isArray(pengirimanRes?.data) ? pengirimanRes.data : []);
+        if (lockRes?.data) {
+          setShippingLock(lockRes.data);
         }
-      } catch {
+      } catch (err) {
+        if (!isMounted) return;
+        showToast(err.message || 'Gagal memuat data pengiriman.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
       }
     };
-    fetchShippingLock();
+    fetchInitialData();
     return () => {
       isMounted = false;
     };
@@ -1425,10 +1459,9 @@ export default function StatusPengiriman() {
   };
 
   // Simpan Perubahan dari Pop-up Detail
-  const handleSaveDetail = (updatedDetail) => {
-    if (!updatedDetail) return;
+  const handleSaveDetail = async (updatedDetail) => {
+    if (!updatedDetail || isSaving) return;
 
-    // Cek jika status berubah jadi Dikirim (kurangi stok fisik & reserved)
     const prevItem = pengirimanList.find((p) => p.id === updatedDetail.id);
     const isTryingToShip =
       prevItem &&
@@ -1443,14 +1476,30 @@ export default function StatusPengiriman() {
       return;
     }
 
-    if (prevItem && prevItem.status !== 'Dikirim' && (updatedDetail.status === 'Dikirim' || (updatedDetail.status === 'Selesai' && prevItem.status === 'Perlu Dikirim'))) {
-      potongStokSaatDikirim(updatedDetail.itemModul || updatedDetail.items || []);
+    setIsSaving(true);
+    try {
+      const targetId = updatedDetail.db_id || updatedDetail.id;
+      const res = await apiRequest(`/api/pengiriman/${encodeURIComponent(targetId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status_pengiriman: updatedDetail.status,
+          tanggal_kirim: updatedDetail.tanggalKirim || null,
+        }),
+      });
+
+      const savedOrder = res?.data;
+      if (savedOrder) {
+        setPengirimanList((prevList) =>
+          prevList.map((item) => (item.id === updatedDetail.id ? savedOrder : item))
+        );
+      }
+      showToast(res?.message || 'Status pengiriman berhasil diperbarui!', 'success');
+      setSelectedDetail(null);
+    } catch (err) {
+      showToast(err.message || 'Gagal memperbarui status pengiriman.', 'error');
+    } finally {
+      setIsSaving(false);
     }
-    setPengirimanList((prevList) =>
-      prevList.map((item) => (item.id === updatedDetail.id ? { ...updatedDetail } : item))
-    );
-    showToast('Status pengiriman berhasil diperbarui!', 'success');
-    setSelectedDetail(null);
   };
 
   // Badge Status Kotak
@@ -1661,7 +1710,13 @@ export default function StatusPengiriman() {
                     </tr>
                   </thead>
                   <tbody>
-                    {paginatedPengiriman.length > 0 ? (
+                    {isLoading ? (
+                      <tr>
+                        <td colSpan={4} style={styles.emptyTable}>
+                          Memuat data pengiriman...
+                        </td>
+                      </tr>
+                    ) : paginatedPengiriman.length > 0 ? (
                       paginatedPengiriman.map((item, index) => {
                         const rowNumber = (currentPage - 1) * itemsPerPage + index + 1;
                         return (
@@ -1706,7 +1761,7 @@ export default function StatusPengiriman() {
                     ) : (
                       <tr>
                         <td colSpan={4} style={styles.emptyTable}>
-                          Tidak ada data pengiriman yang cocok.
+                          Tidak ada data pengiriman yang sesuai dengan pencarian.
                         </td>
                       </tr>
                     )}
@@ -1779,7 +1834,8 @@ export default function StatusPengiriman() {
           setSelectedDetail={setSelectedDetail}
           pengirimanList={pengirimanList}
           shippingLock={shippingLock}
-          onClose={() => setSelectedDetail(null)}
+          isSaving={isSaving}
+          onClose={() => !isSaving && setSelectedDetail(null)}
           onSave={handleSaveDetail}
           onPreviewProof={(imgUrl) => setPreviewProofImg(imgUrl)}
         />
@@ -1787,16 +1843,27 @@ export default function StatusPengiriman() {
 
       {/* Preview Foto Bukti Penerimaan */}
       {previewProofImg && (
-        <div style={{ ...styles.modalOverlay, zIndex: 10005 }} onClick={() => setPreviewProofImg(null)}>
+        <div
+          style={{ ...styles.modalOverlay, backgroundColor: 'rgba(0, 0, 0, 0.85)', zIndex: 10008 }}
+          onClick={() => setPreviewProofImg(null)}
+        >
           <div style={styles.lightboxContainer} onClick={(e) => e.stopPropagation()}>
-            <img src={previewProofImg} alt="Preview Bukti Paket Sampai" style={styles.lightboxImg} />
-            <button
-              type="button"
-              onClick={() => setPreviewProofImg(null)}
-              style={styles.lightboxCloseBtn}
-            >
-              <CloseOutlinedIcon sx={{ fontSize: 20 }} />
-            </button>
+            <div style={styles.lightboxHeader}>
+              <span style={styles.lightboxTitle}>
+                {selectedDetail?.id ? `Bukti Modul Sampai - ${selectedDetail.id}` : 'Bukti Modul Sampai'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewProofImg(null)}
+                className="btn-modal-close-icon"
+                style={styles.lightboxCloseBtn}
+              >
+                <CloseOutlinedIcon sx={{ fontSize: 20 }} />
+              </button>
+            </div>
+            <div style={styles.lightboxImgWrap}>
+              <img src={previewProofImg} alt="Preview Bukti Modul Sampai" style={styles.lightboxImg} />
+            </div>
           </div>
         </div>
       )}
@@ -2432,39 +2499,52 @@ const styles = {
     transition: 'all 0.2s ease'
   },
   lightboxContainer: {
-    position: 'relative',
-    maxWidth: '540px',
-    width: '88%',
-    maxHeight: '70vh',
+    maxWidth: '90vw',
+    maxHeight: '90vh',
+    display: 'flex',
+    flexDirection: 'column',
+    backgroundColor: '#ffffff',
+    borderRadius: '12px',
+    overflow: 'hidden',
+    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+  },
+  lightboxHeader: {
+    padding: '12px 18px',
+    borderBottom: '1px solid #e2e8f0',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: '16px',
+    backgroundColor: '#f8fafc'
+  },
+  lightboxTitle: {
+    fontSize: '13.5px',
+    fontWeight: '700',
+    color: '#0f291e'
+  },
+  lightboxImgWrap: {
+    padding: '16px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#ffffff',
-    borderRadius: '12px',
-    padding: '8px',
-    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+    backgroundColor: '#0f172a',
+    overflow: 'auto'
   },
   lightboxImg: {
-    maxWidth: '100%',
-    maxHeight: '58vh',
+    maxWidth: 'min(520px, 82vw)',
+    maxHeight: '65vh',
     objectFit: 'contain',
-    borderRadius: '8px',
+    borderRadius: '4px',
     display: 'block'
   },
   lightboxCloseBtn: {
-    position: 'absolute',
-    top: '-12px',
-    right: '-12px',
-    backgroundColor: '#1e293b',
-    color: '#ffffff',
-    border: '2px solid #ffffff',
-    borderRadius: '50%',
-    width: '32px',
-    height: '32px',
+    border: 'none',
+    backgroundColor: 'transparent',
+    cursor: 'pointer',
+    color: '#64748b',
+    padding: '4px',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    boxShadow: '0 4px 6px rgba(0,0,0,0.15)'
+    justifyContent: 'center'
   }
 };
