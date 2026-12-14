@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import XLSX from 'xlsx-js-style';
 import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
+import { apiRequest, getAuthToken } from '../../utils/api';
 
 // Icons
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
@@ -21,183 +21,6 @@ const REPORT_TYPES = [
   { id: 'sudah_dikirim', label: '4. Sudah Dikirim', icon: LocalShippingOutlinedIcon },
   { id: 'modul_masuk', label: '5. Modul Masuk', icon: ArrowDownwardOutlinedIcon },
   { id: 'modul_keluar', label: '6. Modul Keluar', icon: ArrowUpwardOutlinedIcon }
-];
-
-// Data 47 Modul
-const MASTER_MODULS = [
-  { id: 1, nama: 'Asasi', stokAwal: 200 },
-  { id: 2, nama: 'Asasi 2', stokAwal: 280 },
-  { id: 3, nama: 'Tahmidi', stokAwal: 15 },
-  { id: 4, nama: 'Tawasuthi', stokAwal: 190 },
-  { id: 5, nama: 'Idadi', stokAwal: 215 },
-  { id: 6, nama: 'Tahsini', stokAwal: 180 },
-  { id: 7, nama: 'Tajwidi', stokAwal: 180 },
-  { id: 8, nama: 'Makhorijul Huruf', stokAwal: 160 },
-  { id: 9, nama: 'Tilawah Asasi', stokAwal: 300 },
-  { id: 10, nama: 'Buku Prestasi Dewasa', stokAwal: 310 },
-  { id: 11, nama: 'Buku Prestasi Anak', stokAwal: 250 },
-  { id: 12, nama: 'Anak 1', stokAwal: 120 },
-  { id: 13, nama: 'Anak 2', stokAwal: 250 },
-  { id: 14, nama: 'Anak 3', stokAwal: 230 },
-  { id: 15, nama: 'Syarh Tuhfatul Athfal A4', stokAwal: 140 },
-  { id: 16, nama: 'Syarh Tuhfatul Athfal A5', stokAwal: 195 },
-  { id: 17, nama: 'Panduan Guru', stokAwal: 50 },
-  { id: 18, nama: 'Al Hisan 1', stokAwal: 140 },
-  { id: 19, nama: 'Al Hisan 2', stokAwal: 310 },
-  { id: 20, nama: 'Al Hisan 3', stokAwal: 290 },
-  { id: 21, nama: 'Al Hisan 4', stokAwal: 275 },
-  { id: 22, nama: 'Kamus Juz 1', stokAwal: 180 },
-  { id: 23, nama: 'Kamus 30 juz', stokAwal: 150 },
-  { id: 24, nama: 'Khat', stokAwal: 90 },
-  { id: 25, nama: 'Utsmani 1', stokAwal: 10 },
-  { id: 26, nama: 'Utsmani 2', stokAwal: 210 },
-  { id: 27, nama: 'Ustmani 3', stokAwal: 195 },
-  { id: 28, nama: 'Buku Doa', stokAwal: 20 },
-  { id: 29, nama: 'Buku Hadist', stokAwal: 350 },
-  { id: 30, nama: 'Buku Prestasi', stokAwal: 410 },
-  { id: 31, nama: 'Matan Jazariyah', stokAwal: 165 },
-  { id: 32, nama: 'Mushaf Ash Shahib A5 Terjemah', stokAwal: 80 },
-  { id: 33, nama: 'Mushaf Ash Shahib A5 tanpa Terjemah', stokAwal: 190 },
-  { id: 34, nama: 'Mushaf Al Kamil A5 Terjemah', stokAwal: 175 },
-  { id: 35, nama: 'Mushaf Al Kamil A5 tanpa Terjemah', stokAwal: 160 },
-  { id: 36, nama: 'Mushaf Ash Shahib A4 Terjemah', stokAwal: 130 },
-  { id: 37, nama: 'Mushaf Ash Shahib A4 tanpa Terjemah', stokAwal: 115 },
-  { id: 38, nama: 'Mushaf Ash Shahib A6 Terjemah', stokAwal: 145 },
-  { id: 39, nama: 'Mushaf Ash Shahib A6 tanpa Terjemah', stokAwal: 140 },
-  { id: 40, nama: 'Mushaf Ash Shahib A5 Terjemah', stokAwal: 310 },
-  { id: 41, nama: 'Mushaf Ash Shahib A5 tanpa Terjemah', stokAwal: 280 },
-  { id: 42, nama: 'Mushaf Al Kamil A5 Terjemah', stokAwal: 260 },
-  { id: 43, nama: 'Mushaf Al Kamil A5 tanpa Terjemah', stokAwal: 240 },
-  { id: 44, nama: 'Mushaf Ash Shahib A4 Terjemah', stokAwal: 185 },
-  { id: 45, nama: 'Mushaf Ash Shahib A4 tanpa Terjemah', stokAwal: 170 },
-  { id: 46, nama: 'Mushaf Al Mujib A6 Terjemah', stokAwal: 195 },
-  { id: 47, nama: 'Mushaf Al Kamil A6 tanpa Terjemah', stokAwal: 205 }
-];
-
-// Transaksi Mutasi Riwayat
-const TRANSAKSI_MUTASI = [
-  { tanggal: '2026-10-01', namaModul: 'Asasi', tipe: 'MASUK', qtyMasuk: 50, qtyKeluar: 0, keterangan: 'Pembelian' },
-  { tanggal: '2026-10-02', namaModul: 'Tilawah Asasi', tipe: 'MASUK', qtyMasuk: 100, qtyKeluar: 0, keterangan: 'Pembelian' },
-  { tanggal: '2026-10-03', namaModul: 'Tajwidi', tipe: 'MASUK', qtyMasuk: 60, qtyKeluar: 0, keterangan: 'Pembelian' },
-  { tanggal: '2026-10-06', namaModul: 'Tilawah Asasi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 4, keterangan: 'Penjualan customer rian hidayat' },
-  { tanggal: '2026-10-06', namaModul: 'Khat', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 2, keterangan: 'Penjualan customer rian hidayat' },
-  { tanggal: '2026-10-07', namaModul: 'Buku Prestasi Anak', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 5, keterangan: 'Penjualan customer dewi lestari' },
-  { tanggal: '2026-10-08', namaModul: 'Tajwidi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 1, keterangan: 'Penjualan customer farhan ramadhan' },
-  { tanggal: '2026-10-09', namaModul: 'Khat', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 4, keterangan: 'Penjualan customer budi santoso' },
-  { tanggal: '2026-10-10', namaModul: 'Mushaf Ash Shahib A5 Terjemah', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 8, keterangan: 'Penjualan customer ust. ridwan kamil' },
-  { tanggal: '2026-10-10', namaModul: 'Panduan Guru', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 2, keterangan: 'Penjualan customer ust. ridwan kamil' },
-  { tanggal: '2026-10-11', namaModul: 'Tahmidi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 4, keterangan: 'Penjualan customer hendra pratama' },
-  { tanggal: '2026-10-12', namaModul: 'Buku Prestasi Anak', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 10, keterangan: 'Penjualan customer ririn anisa' },
-  { tanggal: '2026-10-12', namaModul: 'Anak 1', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 10, keterangan: 'Penjualan customer ririn anisa' },
-  { tanggal: '2026-10-12', namaModul: 'Tilawah Asasi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 5, keterangan: 'Penjualan customer yohana abigail' },
-  { tanggal: '2026-10-12', namaModul: 'Tajwidi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 3, keterangan: 'Penjualan customer yohana abigail' },
-  { tanggal: '2026-10-14', namaModul: 'Mushaf Ash Shahib A5 Terjemah', tipe: 'MASUK', qtyMasuk: 50, qtyKeluar: 0, keterangan: 'Pembelian' },
-  { tanggal: '2026-10-15', namaModul: 'Al Hisan 1', tipe: 'MASUK', qtyMasuk: 40, qtyKeluar: 0, keterangan: 'Pembelian' },
-  { tanggal: '2026-10-31', namaModul: 'Asasi', tipe: 'KELUAR', qtyMasuk: 0, qtyKeluar: 2, keterangan: 'Stok opname' }
-];
-
-// Data Pesanan Customer
-const DATA_PESANAN_PENGIRIMAN = [
-  {
-    idPesanan: 'ORD-2026-001',
-    tanggalPesan: '2026-10-12',
-    tanggalKirim: '',
-    namaPembeli: 'Yohana Abigail',
-    metode: 'Via Kurir',
-    alamat: 'Jl. Hang Kesturi, Nongsa',
-    status: 'Belum dikirim',
-    items: [
-      { nama: 'Tilawah Asasi', qty: 5 },
-      { nama: 'Tajwidi', qty: 3 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-002',
-    tanggalPesan: '2026-10-12',
-    tanggalKirim: '',
-    namaPembeli: 'Ririn Anisa',
-    metode: 'Ambil di RSQ Pusat',
-    alamat: 'Kantor RSQ Pusat',
-    status: 'Belum dikirim',
-    items: [
-      { nama: 'Buku Prestasi Anak', qty: 10 },
-      { nama: 'Anak 1', qty: 10 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-003',
-    tanggalPesan: '2026-10-11',
-    tanggalKirim: '',
-    namaPembeli: 'Hendra Pratama',
-    metode: 'Titip ke Ustazah',
-    alamat: 'Titip ke Ustazah Fatimah Azzahra',
-    status: 'Belum dikirim',
-    items: [
-      { nama: 'Tahmidi', qty: 4 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-004',
-    tanggalPesan: '2026-10-10',
-    tanggalKirim: '2026-10-11',
-    namaPembeli: 'Ust. Ridwan Kamil',
-    metode: 'Via Kurir',
-    alamat: 'Perumhan Taman Raya Blok B',
-    status: 'Sudah dikirim',
-    items: [
-      { nama: 'Mushaf Ash Shahib A5 Terjemah', qty: 8 },
-      { nama: 'Panduan Guru', qty: 2 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-005',
-    tanggalPesan: '2026-10-09',
-    tanggalKirim: '2026-10-12',
-    namaPembeli: 'Budi Santoso',
-    metode: 'Ambil di RSQ Pusat',
-    alamat: 'Kantor RSQ Pusat',
-    status: 'Sudah dikirim',
-    items: [
-      { nama: 'Khat', qty: 4 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-006',
-    tanggalPesan: '2026-10-08',
-    tanggalKirim: '2026-10-13',
-    namaPembeli: 'Farhan Ramadhan',
-    metode: 'Titip ke Ustazah',
-    alamat: 'Titip ke Ustazah Maryam',
-    status: 'Sudah dikirim',
-    items: [
-      { nama: 'Tajwidi', qty: 3 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-007',
-    tanggalPesan: '2026-10-07',
-    tanggalKirim: '2026-10-10',
-    namaPembeli: 'Dewi Lestari',
-    metode: 'Via Kurir',
-    alamat: 'Jl. Antapani Raya No. 15',
-    status: 'Sudah dikirim',
-    items: [
-      { nama: 'Buku Prestasi Anak', qty: 5 }
-    ]
-  },
-  {
-    idPesanan: 'ORD-2026-008',
-    tanggalPesan: '2026-10-06',
-    tanggalKirim: '2026-10-09',
-    namaPembeli: 'Rian Hidayat',
-    metode: 'Ambil di RSQ Pusat',
-    alamat: 'Kantor RSQ Pusat',
-    status: 'Sudah dikirim',
-    items: [
-      { nama: 'Tilawah Asasi', qty: 4 },
-      { nama: 'Khat', qty: 2 }
-    ]
-  }
 ];
 
 const INDO_MONTH_NAMES = [
@@ -954,24 +777,11 @@ function SearchableModulDropdown({ value, onChange, options = [] }) {
   const handleToggleItem = (val) => {
     if (val === 'ALL') {
       onChange(['ALL']);
-      return;
-    }
-
-    let nextValues;
-    if (isAllSelected) {
-      nextValues = [val];
     } else {
-      if (selectedValues.includes(val)) {
-        nextValues = selectedValues.filter((v) => v !== val && v !== 'ALL');
-        if (nextValues.length === 0) {
-          nextValues = ['ALL'];
-        }
-      } else {
-        nextValues = [...selectedValues.filter((v) => v !== 'ALL'), val];
-      }
+      onChange([val]);
     }
-
-    onChange(nextValues);
+    setIsOpen(false);
+    setSearch('');
   };
 
   const handleTriggerClick = () => {
@@ -1100,42 +910,12 @@ function SearchableModulDropdown({ value, onChange, options = [] }) {
                       padding: '9px 12px',
                       fontSize: '13px',
                       fontWeight: isSelected ? '700' : '500',
-                      color: isSelected ? '#1b4332' : '#1e293b',
-                      backgroundColor: isSelected ? '#f2f8f4' : 'transparent',
+                      color: isSelected ? '#ffffff' : '#1e293b',
+                      backgroundColor: isSelected ? '#23573c' : 'transparent',
                       cursor: 'pointer',
                       userSelect: 'none'
                     }}
                   >
-                    <div
-                      style={{
-                        width: '16px',
-                        height: '16px',
-                        borderRadius: '4px',
-                        border: isSelected ? '1px solid #23573c' : '1px solid #cbd5e1',
-                        backgroundColor: isSelected ? '#23573c' : '#ffffff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: '10px',
-                        flexShrink: 0,
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      {isSelected && (
-                        <svg
-                          width="11"
-                          height="11"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="#ffffff"
-                          strokeWidth="3.2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      )}
-                    </div>
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {opt.label}
                     </span>
@@ -1150,15 +930,36 @@ function SearchableModulDropdown({ value, onChange, options = [] }) {
   );
 }
 
+const getDefaultDateRange = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const lastDay = String(new Date(y, now.getMonth() + 1, 0).getDate()).padStart(2, '0');
+  return {
+    start: `${y}-${m}-01`,
+    end: `${y}-${m}-${lastDay}`,
+    today: `${y}-${m}-${d}`,
+  };
+};
+
 export default function LaporanStok() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const initialDates = useMemo(() => getDefaultDateRange(), []);
 
   // State Laporan & Filter
   const [selectedReport, setSelectedReport] = useState('stok_card');
-  const [startDate, setStartDate] = useState('2026-10-01');
-  const [endDate, setEndDate] = useState('2026-10-31');
-  const [singleDate, setSingleDate] = useState('2026-10-31');
+  const [startDate, setStartDate] = useState(initialDates.start);
+  const [endDate, setEndDate] = useState(initialDates.end);
+  const [singleDate, setSingleDate] = useState(initialDates.today);
   const [selectedModulFilter, setSelectedModulFilter] = useState(['ALL']);
+
+  // State Data Backend
+  const [reportState, setReportState] = useState({ type: 'stok_card', rows: [] });
+  const [modulList, setModulList] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
 
   // State Focus Filter Tanggal
   const [isDateFocused, setIsDateFocused] = useState(false);
@@ -1196,442 +997,140 @@ export default function LaporanStok() {
     }
   }, [selectedReport]);
 
-  // Options Dropdown Filter Modul
+  // Ambil data laporan dari backend sesuai jenis laporan & filter aktif
+  useEffect(() => {
+    let isMounted = true;
+    const fetchLaporan = async () => {
+      setIsLoading(true);
+      setErrorMessage('');
+      setReportState({ type: selectedReport, rows: [] });
+      try {
+        const params = new URLSearchParams({ type: selectedReport });
+        if (isSingleDateReport) {
+          if (singleDate) params.set('singleDate', singleDate);
+        } else {
+          if (startDate) params.set('startDate', startDate);
+          if (endDate) params.set('endDate', endDate);
+        }
+        if (selectedModulFilter && selectedModulFilter.length > 0 && !selectedModulFilter.includes('ALL')) {
+          params.set('moduls', selectedModulFilter.join(','));
+        }
+
+        const res = await apiRequest(`/api/laporan?${params.toString()}`);
+        if (!isMounted) return;
+        setReportState({
+          type: selectedReport,
+          rows: Array.isArray(res?.data) ? res.data : [],
+        });
+        if (Array.isArray(res?.moduls)) {
+          setModulList(res.moduls);
+        }
+      } catch (err) {
+        if (!isMounted) return;
+        setReportState({ type: selectedReport, rows: [] });
+        setErrorMessage(err.message || 'Gagal memuat data laporan.');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    fetchLaporan();
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedReport, startDate, endDate, singleDate, selectedModulFilter, isSingleDateReport]);
+
+  // Dropdown Filter Modul
   const modulDropdownOptions = useMemo(() => {
     const list = [{ value: 'ALL', label: 'Semua Modul' }];
-    MASTER_MODULS.forEach((m) => {
+    modulList.forEach((m) => {
       list.push({ value: m.nama, label: m.nama });
     });
     return list;
-  }, []);
+  }, [modulList]);
+
+  const activeRows = useMemo(
+    () => (reportState.type === selectedReport ? reportState.rows : []),
+    [reportState, selectedReport]
+  );
 
   // 1. Data Stok Card
-  const stokCardData = useMemo(() => {
-    const targetModuls = MASTER_MODULS.filter((m) => {
-      if (selectedModulFilter && selectedModulFilter.length > 0 && !selectedModulFilter.includes('ALL')) {
-        return selectedModulFilter.includes(m.nama);
-      }
-      return true;
-    });
-
-    return targetModuls.map((m) => {
-      const rawMutasi = TRANSAKSI_MUTASI.filter((t) => {
-        const matchModul = t.namaModul === m.nama;
-        const matchDate = (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate);
-        return matchModul && matchDate;
-      }).sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1));
-
-      let runningSaldo = m.stokAwal;
-      const historyRows = rawMutasi.map((t) => {
-        const masuk = t.qtyMasuk > 0 ? t.qtyMasuk : null;
-        const keluar = t.qtyKeluar > 0 ? t.qtyKeluar : null;
-        runningSaldo = runningSaldo + (t.qtyMasuk || 0) - (t.qtyKeluar || 0);
-
-        return {
-          tanggal: t.tanggal,
-          keterangan: t.keterangan,
-          masuk,
-          keluar,
-          saldo: runningSaldo
-        };
-      });
-
-      // Cek akhir bulan
-      const isEndMonth = (() => {
-        if (!endDate) return false;
-        try {
-          const [y, m, d] = endDate.split('-').map(Number);
-          const lastDay = new Date(y, m, 0).getDate();
-          return d >= lastDay;
-        } catch {
-          return false;
-        }
-      })();
-
-      const hasStokOpname = historyRows.some(
-        (r) => r.keterangan && r.keterangan.toLowerCase().includes('stok opname')
-      );
-
-      if (isEndMonth && !hasStokOpname) {
-        historyRows.push({
-          tanggal: endDate,
-          keterangan: 'Stok opname',
-          masuk: null,
-          keluar: null,
-          saldo: runningSaldo
-        });
-      }
-
-      return {
-        id: m.id,
-        namaModul: m.nama,
-        stokAwal: m.stokAwal,
-        rows: historyRows
-      };
-    });
-  }, [startDate, endDate, selectedModulFilter]);
+  const stokCardData = useMemo(
+    () => (selectedReport === 'stok_card' ? activeRows : []),
+    [selectedReport, activeRows]
+  );
 
   // 2. Data Stok Balance
-  const stokBalanceData = useMemo(() => {
-    const targetDate = singleDate || '2026-10-31';
-
-    const targetModuls = MASTER_MODULS.filter((m) => {
-      if (selectedModulFilter && selectedModulFilter.length > 0 && !selectedModulFilter.includes('ALL')) {
-        return selectedModulFilter.includes(m.nama);
-      }
-      return true;
-    });
-
-    return targetModuls.map((m, idx) => {
-      const mutasi = TRANSAKSI_MUTASI.filter((t) => t.namaModul === m.nama && t.tanggal <= targetDate);
-      const totalMasuk = mutasi.reduce((acc, curr) => acc + curr.qtyMasuk, 0);
-      const totalKeluar = mutasi.reduce((acc, curr) => acc + curr.qtyKeluar, 0);
-      const stokAkhir = Math.max(0, m.stokAwal + totalMasuk - totalKeluar);
-
-      return {
-        no: idx + 1,
-        id: m.id,
-        namaModul: m.nama,
-        stokAkhir
-      };
-    });
-  }, [singleDate, selectedModulFilter]);
+  const stokBalanceData = useMemo(
+    () => (selectedReport === 'stok_balance' ? activeRows : []),
+    [selectedReport, activeRows]
+  );
 
   // 3 & 4. Data Customer Sudah/Belum Dikirim
-  const customerShippingData = useMemo(() => {
-    const targetStatus = selectedReport === 'belum_dikirim' ? 'Belum dikirim' : 'Sudah dikirim';
-
-    return DATA_PESANAN_PENGIRIMAN.filter((p) => {
-      if (p.status !== targetStatus) return false;
-      const refDate = selectedReport === 'belum_dikirim' ? p.tanggalPesan : (p.tanggalKirim || p.tanggalPesan);
-      const matchDate = (!startDate || refDate >= startDate) && (!endDate || refDate <= endDate);
-      return matchDate;
-    }).map((order) => ({
-      tanggal: selectedReport === 'belum_dikirim' ? order.tanggalPesan : (order.tanggalKirim || order.tanggalPesan),
-      noPesanan: order.idPesanan,
-      nama: order.namaPembeli,
-      metode: order.metode,
-      alamat: order.alamat,
-      status: order.status,
-      items: order.items
-    }));
-  }, [selectedReport, startDate, endDate]);
+  const customerShippingData = useMemo(
+    () => (selectedReport === 'belum_dikirim' || selectedReport === 'sudah_dikirim' ? activeRows : []),
+    [selectedReport, activeRows]
+  );
 
   // 5 & 6. Data Modul Masuk & Keluar
-  const modulMutasiGroupedData = useMemo(() => {
-    const isMasuk = selectedReport === 'modul_masuk';
-    const targetType = isMasuk ? 'MASUK' : 'KELUAR';
+  const modulMutasiGroupedData = useMemo(
+    () => (selectedReport === 'modul_masuk' || selectedReport === 'modul_keluar' ? activeRows : []),
+    [selectedReport, activeRows]
+  );
 
-    const targetModuls = MASTER_MODULS.filter((m) => {
+  // Unduh file Excel (.xlsx)
+  const handleExportExcel = async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    setErrorMessage('');
+    try {
+      const params = new URLSearchParams({ type: selectedReport });
+      if (isSingleDateReport) {
+        if (singleDate) params.set('singleDate', singleDate);
+      } else {
+        if (startDate) params.set('startDate', startDate);
+        if (endDate) params.set('endDate', endDate);
+      }
       if (selectedModulFilter && selectedModulFilter.length > 0 && !selectedModulFilter.includes('ALL')) {
-        return selectedModulFilter.includes(m.nama);
+        params.set('moduls', selectedModulFilter.join(','));
       }
-      return true;
-    });
 
-    return targetModuls.map((m) => {
-      const records = TRANSAKSI_MUTASI.filter((t) => {
-        const matchModul = t.namaModul === m.nama;
-        const matchType = t.tipe === targetType;
-        const matchDate = (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate);
-        return matchModul && matchType && matchDate;
-      }).sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1));
-
-      const totalJumlah = records.reduce((acc, curr) => acc + (isMasuk ? curr.qtyMasuk : curr.qtyKeluar), 0);
-
-      return {
-        id: m.id,
-        namaModul: m.nama,
-        rows: records.map((r) => ({
-          tanggal: r.tanggal,
-          keterangan: r.keterangan,
-          jumlah: isMasuk ? r.qtyMasuk : r.qtyKeluar
-        })),
-        totalJumlah
-      };
-    });
-  }, [selectedReport, startDate, endDate, selectedModulFilter]);
-
-  // Ekspor Excel (.xlsx)
-  const handleExportExcel = () => {
-    let aoa = [];
-    let fileName = '';
-    let sheetName = reportBannerTitle.substring(0, 31);
-    let colWidths = [];
-    let merges = [];
-
-    const thinBorder = {
-      top: { style: 'thin', color: { rgb: 'CBD5E1' } },
-      bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
-      left: { style: 'thin', color: { rgb: 'CBD5E1' } },
-      right: { style: 'thin', color: { rgb: 'CBD5E1' } }
-    };
-
-    const cellTitle = (v) => ({
-      v: v ?? '',
-      t: 's',
-      s: {
-        alignment: { horizontal: 'center', vertical: 'center' },
-        font: { name: 'Calibri', sz: 13, bold: true, color: { rgb: '1A3E2B' } }
-      }
-    });
-
-    const cellSubtitle = (v) => ({
-      v: v ?? '',
-      t: 's',
-      s: {
-        alignment: { horizontal: 'center', vertical: 'center' },
-        font: { name: 'Calibri', sz: 10.5, bold: false, color: { rgb: '475569' } }
-      }
-    });
-
-    const cellHeader = (v, align = 'center') => ({
-      v: v ?? '',
-      t: typeof v === 'number' ? 'n' : 's',
-      s: {
-        alignment: { horizontal: align, vertical: 'center', wrapText: true },
-        font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '0F172A' } },
-        border: thinBorder
-      }
-    });
-
-    const cellCenter = (v, isBold = false) => ({
-      v: v ?? '',
-      t: typeof v === 'number' ? 'n' : 's',
-      s: {
-        alignment: { horizontal: 'center', vertical: 'center' },
-        font: { name: 'Calibri', sz: 11, bold: isBold, color: { rgb: '1E293B' } },
-        border: thinBorder
-      }
-    });
-
-    const cellLeft = (v, isBold = false) => ({
-      v: v ?? '',
-      t: typeof v === 'number' ? 'n' : 's',
-      s: {
-        alignment: { horizontal: 'left', vertical: 'center' },
-        font: { name: 'Calibri', sz: 11, bold: isBold, color: { rgb: '1E293B' } },
-        border: thinBorder
-      }
-    });
-
-    const cellRight = (v, isBold = false) => ({
-      v: v ?? '',
-      t: typeof v === 'number' ? 'n' : 's',
-      s: {
-        alignment: { horizontal: 'right', vertical: 'center' },
-        font: { name: 'Calibri', sz: 11, bold: isBold, color: { rgb: '1E293B' } },
-        border: thinBorder
-      }
-    });
-
-    const cellEmpty = () => ({
-      v: '',
-      t: 's',
-      s: {
-        alignment: { horizontal: 'center', vertical: 'center' },
-        border: thinBorder
-      }
-    });
-
-    // 1. STOK CARD
-    if (selectedReport === 'stok_card') {
-      fileName = `Laporan_Stok_Card_${startDate}_sd_${endDate}.xlsx`;
-
-      aoa.push([cellTitle('Laporan Stok Card'), '', '', '', '']);
-      aoa.push([cellSubtitle(reportBannerSubtitle), '', '', '', '']);
-      aoa.push([]);
-
-      merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } });
-      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 4 } });
-
-      stokCardData.forEach((modul) => {
-        aoa.push([
-          cellHeader('Tanggal', 'center'),
-          cellHeader(modul.namaModul, 'left'),
-          cellHeader('Masuk', 'center'),
-          cellHeader('Keluar', 'center'),
-          cellHeader('Saldo', 'center')
-        ]);
-
-        aoa.push([
-          cellCenter(formatTanggalSingkat(startDate)),
-          cellLeft('Stok awal', true),
-          cellCenter(''),
-          cellCenter(''),
-          cellCenter(modul.stokAwal, true)
-        ]);
-
-        modul.rows.forEach((r) => {
-          aoa.push([
-            cellCenter(formatTanggalSingkat(r.tanggal)),
-            cellLeft(r.keterangan),
-            cellCenter(r.masuk !== null ? r.masuk : ''),
-            cellCenter(r.keluar !== null ? r.keluar : ''),
-            cellCenter(r.saldo)
-          ]);
-        });
-
-        aoa.push([]);
+      const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+      const token = getAuthToken();
+      const response = await fetch(`${apiBase}/api/laporan/export?${params.toString()}`, {
+        method: 'GET',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
 
-      colWidths = [{ wch: 15 }, { wch: 42 }, { wch: 10 }, { wch: 10 }, { wch: 14 }];
-    }
-
-    // 2. STOK BALANCE
-    else if (selectedReport === 'stok_balance') {
-      fileName = `Laporan_Stok_Balance_Per_${singleDate}.xlsx`;
-
-      aoa.push([cellTitle('Laporan Stok Balance'), '', '']);
-      aoa.push([cellSubtitle(reportBannerSubtitle), '', '']);
-      aoa.push([]);
-
-      merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } });
-      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 2 } });
-
-      aoa.push([
-        cellHeader('No', 'center'),
-        cellHeader('Nama Modul', 'left'),
-        cellHeader('Jumlah', 'center')
-      ]);
-
-      stokBalanceData.forEach((r) => {
-        aoa.push([
-          cellCenter(r.no),
-          cellLeft(r.namaModul),
-          cellCenter(r.stokAkhir)
-        ]);
-      });
-
-      colWidths = [{ wch: 8 }, { wch: 45 }, { wch: 16 }];
-    }
-
-    // 3 & 4. CUSTOMER SUDAH / BELUM DIKIRIM
-    else if (selectedReport === 'sudah_dikirim' || selectedReport === 'belum_dikirim') {
-      const isSudah = selectedReport === 'sudah_dikirim';
-      const title = isSudah ? 'Laporan Customer Sudah Dikirim' : 'Laporan Customer Belum Dikirim';
-      fileName = isSudah ? `Laporan_Customer_Sudah_Dikirim_${startDate}_sd_${endDate}.xlsx` : `Laporan_Customer_Belum_Dikirim_${startDate}_sd_${endDate}.xlsx`;
-
-      aoa.push([cellTitle(title), '', '', '', '', '', '', '']);
-      aoa.push([cellSubtitle(reportBannerSubtitle), '', '', '', '', '', '', '']);
-      aoa.push([]);
-
-      merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } });
-      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 7 } });
-
-      const dateHeader = isSudah ? 'Tanggal Kirim' : 'Tanggal Pesan';
-      aoa.push([
-        cellHeader(dateHeader, 'center'),
-        cellHeader('No Pesanan', 'center'),
-        cellHeader('Nama', 'left'),
-        cellHeader('Metode Pengiriman', 'left'),
-        cellHeader('Pesanan', 'left'),
-        cellHeader('Jumlah', 'center'),
-        cellHeader('Alamat', 'left'),
-        cellHeader('Status', 'center')
-      ]);
-
-      customerShippingData.forEach((order) => {
-        const startRowIdx = aoa.length;
-        const count = order.items.length;
-
-        order.items.forEach((item, itemIdx) => {
-          if (itemIdx === 0) {
-            aoa.push([
-              cellCenter(formatTanggalSingkat(order.tanggal)),
-              cellCenter(order.noPesanan),
-              cellLeft(order.nama),
-              cellLeft(order.metode),
-              cellLeft(item.nama),
-              cellCenter(item.qty),
-              cellLeft(order.alamat),
-              cellCenter(order.status, false)
-            ]);
-          } else {
-            aoa.push([
-              cellEmpty(),
-              cellEmpty(),
-              cellEmpty(),
-              cellEmpty(),
-              cellLeft(item.nama),
-              cellCenter(item.qty),
-              cellEmpty(),
-              cellEmpty()
-            ]);
-          }
-        });
-
-        if (count > 1) {
-          const endRowIdx = startRowIdx + count - 1;
-          merges.push({ s: { r: startRowIdx, c: 0 }, e: { r: endRowIdx, c: 0 } });
-          merges.push({ s: { r: startRowIdx, c: 1 }, e: { r: endRowIdx, c: 1 } });
-          merges.push({ s: { r: startRowIdx, c: 2 }, e: { r: endRowIdx, c: 2 } });
-          merges.push({ s: { r: startRowIdx, c: 3 }, e: { r: endRowIdx, c: 3 } });
-          merges.push({ s: { r: startRowIdx, c: 6 }, e: { r: endRowIdx, c: 6 } });
-          merges.push({ s: { r: startRowIdx, c: 7 }, e: { r: endRowIdx, c: 7 } });
+      if (!response.ok) {
+        let message = 'Gagal mengunduh file Excel.';
+        try {
+          const errJson = await response.json();
+          if (errJson?.message) message = errJson.message;
+        } catch {
         }
-      });
+        throw new Error(message);
+      }
 
-      colWidths = [{ wch: 15 }, { wch: 16 }, { wch: 22 }, { wch: 20 }, { wch: 30 }, { wch: 10 }, { wch: 38 }, { wch: 16 }];
+      const blob = await response.blob();
+      const disposition = response.headers.get('content-disposition') || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const fallbackName = `Laporan_${selectedReport}.xlsx`;
+      const downloadName = match?.[1] || fallbackName;
+
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setErrorMessage(err.message || 'Gagal mengunduh file Excel.');
+    } finally {
+      setIsExporting(false);
     }
-
-    // 5 & 6. MODUL MASUK & MODUL KELUAR
-    else if (selectedReport === 'modul_masuk' || selectedReport === 'modul_keluar') {
-      const isMasuk = selectedReport === 'modul_masuk';
-      const title = isMasuk ? 'Laporan Modul Masuk' : 'Laporan Modul Keluar';
-      fileName = isMasuk ? `Laporan_Modul_Masuk_${startDate}_sd_${endDate}.xlsx` : `Laporan_Modul_Keluar_${startDate}_sd_${endDate}.xlsx`;
-
-      aoa.push([cellTitle(title), '', '']);
-      aoa.push([cellSubtitle(reportBannerSubtitle), '', '']);
-      aoa.push([]);
-
-      merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } });
-      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: 2 } });
-
-      modulMutasiGroupedData.forEach((modul) => {
-        const modulTitleRowIdx = aoa.length;
-        aoa.push([cellHeader(modul.namaModul, 'left'), cellEmpty(), cellEmpty()]);
-        merges.push({ s: { r: modulTitleRowIdx, c: 0 }, e: { r: modulTitleRowIdx, c: 2 } });
-
-        aoa.push([
-          cellHeader('Tanggal', 'center'),
-          cellHeader('Keterangan', 'left'),
-          cellHeader('Jumlah', 'center')
-        ]);
-
-        if (modul.rows.length === 0) {
-          aoa.push([cellCenter('-'), cellCenter('-'), cellCenter(0)]);
-        } else {
-          modul.rows.forEach((r) => {
-            aoa.push([
-              cellCenter(formatTanggalSingkat(r.tanggal)),
-              cellLeft(r.keterangan),
-              cellCenter(r.jumlah)
-            ]);
-          });
-        }
-
-        const totalRowIdx = aoa.length;
-        aoa.push([
-          cellRight('Total', false),
-          cellEmpty(),
-          cellCenter(modul.totalJumlah, false)
-        ]);
-        merges.push({ s: { r: totalRowIdx, c: 0 }, e: { r: totalRowIdx, c: 1 } });
-
-        aoa.push([]);
-      });
-
-      colWidths = [{ wch: 16 }, { wch: 38 }, { wch: 14 }];
-    }
-
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!merges'] = merges;
-    ws['!cols'] = colWidths;
-
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, sheetName);
-    XLSX.writeFile(wb, fileName);
   };
 
   return (
@@ -1661,9 +1160,9 @@ export default function LaporanStok() {
                   onClick={() => {
                     setSelectedReport(type.id);
                     setSelectedModulFilter(['ALL']);
-                    setStartDate('2026-10-01');
-                    setEndDate('2026-10-31');
-                    setSingleDate('2026-10-31');
+                    setStartDate(initialDates.start);
+                    setEndDate(initialDates.end);
+                    setSingleDate(initialDates.today);
                   }}
                   className="stat-card-responsive"
                   style={{
@@ -1751,16 +1250,37 @@ export default function LaporanStok() {
               <div className="laporan-export-wrapper" style={{ marginLeft: 'auto' }}>
                 <button
                   type="button"
+                  disabled={isExporting}
                   onClick={handleExportExcel}
                   className="laporan-export-btn"
-                  style={styles.btnExportExcel}
+                  style={{
+                    ...styles.btnExportExcel,
+                    opacity: isExporting ? 0.65 : 1,
+                    cursor: isExporting ? 'not-allowed' : 'pointer',
+                  }}
                 >
                   <FileDownloadOutlinedIcon sx={{ fontSize: 20 }} />
-                  <span>Unduh Excel (.xlsx)</span>
+                  <span>{isExporting ? 'Mengunduh...' : 'Unduh Excel (.xlsx)'}</span>
                 </button>
               </div>
             </div>
           </div>
+
+          {errorMessage && (
+            <div
+              style={{
+                padding: '12px 16px',
+                borderRadius: '10px',
+                backgroundColor: '#fef2f2',
+                border: '1px solid #fecaca',
+                color: '#991b1b',
+                fontSize: '13px',
+                fontWeight: '600',
+              }}
+            >
+              {errorMessage}
+            </div>
+          )}
 
           {/* Tampilan Tabel */}
           <div style={styles.tableCard} className="laporan-table-card">
@@ -1897,7 +1417,8 @@ export default function LaporanStok() {
                                         style={{
                                           ...styles.pdfTd,
                                           textAlign: 'center',
-                                          verticalAlign: 'middle'
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap'
                                         }}
                                       >
                                         {formatTanggalSingkat(order.tanggal)}
@@ -1907,7 +1428,8 @@ export default function LaporanStok() {
                                         style={{
                                           ...styles.pdfTd,
                                           textAlign: 'center',
-                                          verticalAlign: 'middle'
+                                          verticalAlign: 'middle',
+                                          whiteSpace: 'nowrap'
                                         }}
                                       >
                                         {order.noPesanan}
@@ -2045,7 +1567,7 @@ export default function LaporanStok() {
                               </tr>
                             </thead>
                             <tbody>
-                              {modul.rows.length === 0 ? (
+                              {(modul.rows || []).length === 0 ? (
                                 <tr style={styles.pdfTr}>
                                   <td style={{ ...styles.pdfTd, textAlign: 'center', color: '#64748b' }} className="td-mutasi-tanggal">-</td>
                                   <td style={{ ...styles.pdfTd, color: '#64748b' }} className="td-mutasi-keterangan">-</td>

@@ -16,7 +16,8 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
     "mysql2": "^3.11.0",
-    "nodemailer": "^10.6.3"
+    "nodemailer": "^10.6.3",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "nodemon": "^3.1.4"

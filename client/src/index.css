@@ -594,12 +594,10 @@ select option:active {
   transition: background-color 0.15s ease;
 }
 
-.laporan-modul-multiselect-item:hover {
-  background-color: #f0f7f3 !important;
-}
-
+.laporan-modul-multiselect-item:hover,
 .laporan-modul-multiselect-item.selected:hover {
-  background-color: #e6f2eb !important;
+  background-color: #23573c !important;
+  color: #ffffff !important;
 }
 
 .custom-dropdown-menu {
