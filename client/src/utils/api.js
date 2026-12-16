@@ -1,4 +1,5 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const SESSION_EXPIRED_KEY = 'auth_session_expired';
 
 const AUTH_STORAGE_KEYS = [
   'auth_token',
@@ -29,9 +30,25 @@ export function getAuthItem(key) {
   return sessionStorage.getItem(key) || localStorage.getItem(key);
 }
 
+export function markSessionExpired() {
+  if (typeof window === 'undefined') return;
+  sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
+}
+
+export function hasSessionExpiredFlag() {
+  if (typeof window === 'undefined') return false;
+  return sessionStorage.getItem(SESSION_EXPIRED_KEY) === '1';
+}
+
+export function clearSessionExpiredFlag() {
+  if (typeof window === 'undefined') return;
+  sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+}
+
 export function setAuthSession(token, user = {}, rememberMe = false) {
   if (typeof window === 'undefined') return;
   clearAuthSession();
+  clearSessionExpiredFlag();
 
   const storage = rememberMe ? localStorage : sessionStorage;
   storage.setItem('auth_token', token);
@@ -134,6 +151,7 @@ export async function apiRequest(path, options = {}) {
 
   if (!response.ok) {
     if (response.status === 401 && token && !path.startsWith('/api/auth/login')) {
+      markSessionExpired();
       clearAuthSession();
     }
     const err = new Error(data?.message || 'Terjadi kesalahan pada permintaan ke server.');

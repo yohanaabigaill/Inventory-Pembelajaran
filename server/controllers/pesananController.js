@@ -260,7 +260,7 @@ export const expireOverdueOrders = async (userId = null) => {
     if (detailRows.length > 0) {
       const modulIds = detailRows.map((d) => d.modul_id);
       const [modulRows] = await connection.query(
-        'SELECT id, stok_fisik, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+        'SELECT id, stok_fisik, stok_reserved FROM modul WHERE id IN (?) ORDER BY id ASC FOR UPDATE',
         [modulIds]
       );
       const modulMap = new Map(modulRows.map((m) => [m.id, m]));
@@ -572,7 +572,7 @@ export const createPesanan = async (req, res) => {
     await connection.beginTransaction();
 
     const [modulRows] = await connection.query(
-      'SELECT id, judul_modul, harga_jual, stok_fisik, stok_reserved, stok_tersedia, is_active FROM modul WHERE id IN (?) FOR UPDATE',
+      'SELECT id, judul_modul, harga_jual, stok_fisik, stok_reserved, stok_tersedia, is_active FROM modul WHERE id IN (?) ORDER BY id ASC FOR UPDATE',
       [modulIds]
     );
 
@@ -970,7 +970,7 @@ export const deleteBuktiPesanan = async (req, res) => {
   });
 };
 
-const releaseOrderStockReservation = async (connection, pesananId) => {
+export const releaseOrderStockReservation = async (connection, pesananId) => {
   const [detailRows] = await connection.query(
     'SELECT modul_id, SUM(jumlah) AS total_qty FROM detail_pesanan WHERE pesanan_id = ? GROUP BY modul_id',
     [pesananId]
@@ -979,7 +979,7 @@ const releaseOrderStockReservation = async (connection, pesananId) => {
 
   const modulIds = detailRows.map((d) => d.modul_id);
   const [modulRows] = await connection.query(
-    'SELECT id, stok_fisik, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+    'SELECT id, stok_fisik, stok_reserved FROM modul WHERE id IN (?) ORDER BY id ASC FOR UPDATE',
     [modulIds]
   );
   const modulMap = new Map(modulRows.map((m) => [m.id, m]));
@@ -1039,7 +1039,8 @@ export const batalkanPesanan = async (req, res) => {
         );
         canCancel = partialRows.length === 0;
       } else {
-        canCancel = true;
+        // Pembayaran Tunai yang ditolak sudah langsung melepas stok_reserved saat ditolak Admin
+        canCancel = false;
       }
     }
 

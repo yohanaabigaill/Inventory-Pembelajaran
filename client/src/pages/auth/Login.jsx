@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   Box,
@@ -17,7 +17,7 @@ import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined
 import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
 import ErrorOutlineOutlinedIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import Logo from "../../components/Logo";
-import { apiRequest, setAuthSession } from "../../utils/api";
+import { apiRequest, clearSessionExpiredFlag, hasSessionExpiredFlag, setAuthSession } from "../../utils/api";
 
 export default function Login() {
   const navigate = useNavigate();
@@ -27,12 +27,16 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [errors, setErrors] = useState(() =>
-    location.state?.sessionExpired
+    location.state?.sessionExpired || hasSessionExpiredFlag()
       ? { auth: "Sesi login Anda telah berakhir. Silakan masuk kembali." }
       : {}
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    clearSessionExpiredFlag();
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

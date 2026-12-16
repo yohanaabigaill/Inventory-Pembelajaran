@@ -376,17 +376,30 @@ export default function Keranjang() {
     Object.keys(qtyDebounceTimersRef.current).forEach(clearQtyDebounce);
 
     let latestServerCart = null;
-    const pendingPromises = Object.values(inFlightSyncRef.current);
+    let hasSyncFailure = false;
+    const pendingEntries = Object.entries(inFlightSyncRef.current);
+    const pendingPromises = pendingEntries.map(([, p]) => p);
     if (pendingPromises.length > 0) {
       setIsMutating(true);
       try {
         const results = await Promise.all(pendingPromises);
-        for (const resArr of results) {
-          if (Array.isArray(resArr)) latestServerCart = resArr;
-        }
+        results.forEach((resArr, idx) => {
+          if (Array.isArray(resArr)) {
+            latestServerCart = resArr;
+          } else {
+            const failedId = Number(pendingEntries[idx][0]);
+            if (checkedItems.some((it) => Number(it.id) === failedId)) {
+              hasSyncFailure = true;
+            }
+          }
+        });
       } finally {
         setIsMutating(false);
       }
+    }
+
+    if (hasSyncFailure) {
+      return;
     }
 
     let itemsForCheckout = checkedItems.map((it) => {
@@ -406,11 +419,17 @@ export default function Keranjang() {
           const updated = await syncCartQtyToServer(dirty.id, dirty.qty);
           if (Array.isArray(updated)) {
             latestServerCart = updated;
+          } else {
+            hasSyncFailure = true;
           }
         }
       } finally {
         setIsMutating(false);
       }
+    }
+
+    if (hasSyncFailure) {
+      return;
     }
 
     if (Array.isArray(latestServerCart)) {
