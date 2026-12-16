@@ -5,7 +5,9 @@ import {
   clearAuthSession,
   getAuthItem,
   getAuthToken,
+  hasSessionExpiredFlag,
   isTokenValid,
+  markSessionExpired,
   parseJwtPayload,
   updateAuthUser,
 } from '../utils/api';
@@ -32,6 +34,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
     if (!token || !tokenValid) {
       verifiedSessionToken = null;
       if (token) {
+        markSessionExpired();
         clearAuthSession();
       }
       return () => {
@@ -56,6 +59,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
         if (!isMounted) return;
         if (err.status === 401 || err.status === 403 || err.status === 404) {
           verifiedSessionToken = null;
+          markSessionExpired();
           clearAuthSession();
           setSessionState('expired');
         } else {
@@ -70,6 +74,7 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
       const currentToken = getAuthToken();
       if (!isTokenValid(currentToken)) {
         verifiedSessionToken = null;
+        markSessionExpired();
         clearAuthSession();
         if (isMounted) setSessionState('expired');
       }
@@ -82,7 +87,13 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
   }, [token, tokenValid, location.pathname]);
 
   if (!token || !tokenValid || sessionState === 'expired') {
-    return <Navigate to="/login" state={{ sessionExpired: Boolean(token) || sessionState === 'expired' }} replace />;
+    return (
+      <Navigate
+        to="/login"
+        state={{ sessionExpired: Boolean(token) || sessionState === 'expired' || hasSessionExpiredFlag() }}
+        replace
+      />
+    );
   }
 
   if (sessionState === 'checking') {

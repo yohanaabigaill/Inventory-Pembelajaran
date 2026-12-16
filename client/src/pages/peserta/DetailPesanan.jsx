@@ -690,7 +690,7 @@ export default function DetailPesanan() {
   const canCancelOrder =
     isBelumBayar ||
     canCancelCod ||
-    (isDitolak && !isPartialPaymentRejection && !hasPartialPaymentInHistory);
+    (isDitolak && isTransferBankOrder(order) && !isPartialPaymentRejection && !hasPartialPaymentInHistory);
   const isDikirim =
     (order.status || '').toLowerCase().trim() === 'dikirim' ||
     (order.statusPengiriman || '').toLowerCase().trim() === 'dikirim';
@@ -877,7 +877,7 @@ export default function DetailPesanan() {
                     </div>
                   ) : (
                     <div style={{ fontSize: '12px', color: '#991b1b', marginTop: '6px', lineHeight: '1.5' }}>
-                      Silakan klik tombol <strong>Batalkan Pesanan</strong> di bawah dan buat pesanan baru jika ingin mengulang pemesanan.
+                      Stok pesanan telah dilepaskan. Silakan buat pesanan baru jika ingin mengulang pemesanan.
                     </div>
                   )}
                 </div>

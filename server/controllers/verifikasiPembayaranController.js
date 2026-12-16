@@ -4,6 +4,7 @@ import {
   expireOverdueOrders,
   buildOrderWhereByParam,
   formatOrderRows,
+  releaseOrderStockReservation,
 } from './pesananController.js';
 
 const ALLOWED_REJECTION_TYPES = new Set(['bukti_tidak_valid', 'nominal_kurang']);
@@ -372,6 +373,11 @@ export const tolakPembayaran = async (req, res) => {
        WHERE id = ?`,
       [alasanPenolakan, pesanan.id]
     );
+
+    // Pembayaran Tunai yang ditolak langsung melepas stok_reserved karena tidak ada alur unggah ulang bukti
+    if (pesanan.metode_pembayaran !== 'Transfer Bank') {
+      await releaseOrderStockReservation(connection, pesanan.id);
+    }
 
     await connection.commit();
 

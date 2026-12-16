@@ -35,7 +35,8 @@ export const getDashboardSummary = async (req, res) => {
       pool.query(
         `SELECT COUNT(*) AS total_judul_modul,
                 COALESCE(SUM(stok_fisik), 0) AS total_stok_fisik
-         FROM modul`
+         FROM modul
+         WHERE is_active = 1`
       ),
       pool.query(
         `SELECT COUNT(*) AS total_santri
@@ -47,7 +48,7 @@ export const getDashboardSummary = async (req, res) => {
                 m.stok_fisik, m.stok_reserved, m.stok_tersedia, m.status
          FROM modul m
          INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
-         WHERE m.stok_tersedia <= ?
+         WHERE m.is_active = 1 AND m.stok_tersedia <= ?
          ORDER BY m.stok_tersedia ASC, m.id ASC`,
         [STOK_MENIPIS_THRESHOLD]
       ),

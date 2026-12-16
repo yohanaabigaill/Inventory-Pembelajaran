@@ -355,7 +355,7 @@ export const updateStatusPengiriman = async (req, res) => {
         const modulIds = Array.from(qtyByModul.keys());
         // Kunci baris modul lalu cek stok fisik (Ready Stock maupun PO) dan potong stok saat dikirim
         const [modulRows] = await connection.query(
-          'SELECT id, judul_modul, stok_fisik, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+          'SELECT id, judul_modul, stok_fisik, stok_reserved FROM modul WHERE id IN (?) ORDER BY id ASC FOR UPDATE',
           [modulIds]
         );
         const modulMap = new Map(modulRows.map((m) => [m.id, m]));

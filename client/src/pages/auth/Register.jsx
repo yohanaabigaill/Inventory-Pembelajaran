@@ -35,11 +35,15 @@ export default function Register() {
     e.preventDefault();
     const newErrors = {};
 
+    const trimmedEmail = email.trim().toLowerCase();
+
     if (!namaLengkap.trim()) {
       newErrors.namaLengkap = "Nama lengkap wajib diisi";
     }
-    if (!email.trim()) {
+    if (!trimmedEmail) {
       newErrors.email = "Email wajib diisi";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      newErrors.email = "Format email tidak valid";
     }
     if (!password) {
       newErrors.password = "Password wajib diisi";
@@ -60,15 +64,12 @@ export default function Register() {
     setErrors({});
     setIsSubmitting(true);
 
-    const trimmedPrefix = email.trim().toLowerCase();
-    const fullEmail = trimmedPrefix.includes("@") ? trimmedPrefix : `${trimmedPrefix}@gmail.com`;
-
     try {
       const data = await apiRequest("/api/auth/register", {
         method: "POST",
         body: JSON.stringify({
           nama: namaLengkap.trim(),
-          email: fullEmail,
+          email: trimmedEmail,
           password,
           confirmPassword,
         }),
@@ -90,11 +91,7 @@ export default function Register() {
   };
 
   const handleEmailChange = (e) => {
-    let val = e.target.value;
-    if (val.includes("@")) {
-      val = val.split("@")[0];
-    }
-    setEmail(val);
+    setEmail(e.target.value);
   };
 
   return (
@@ -275,27 +272,7 @@ export default function Register() {
                   setErrors((prev) => ({ ...prev, email: "" }));
                 }
               }}
-              placeholder="nama"
-              slotProps={{
-                input: {
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <Typography sx={{ color: "#6b7280", fontSize: "0.875rem", fontWeight: 500, userSelect: "none" }}>
-                        @gmail.com
-                      </Typography>
-                    </InputAdornment>
-                  ),
-                },
-              }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <Typography sx={{ color: "#6b7280", fontSize: "0.875rem", fontWeight: 500, userSelect: "none" }}>
-                      @gmail.com
-                    </Typography>
-                  </InputAdornment>
-                ),
-              }}
+              placeholder="nama@gmail.com"
               sx={{
                 mb: errors.email ? 0.6 : 1.4,
                 "& .MuiOutlinedInput-root": {

@@ -470,6 +470,18 @@ export const deleteModul = async (req, res) => {
       });
     }
 
+    // Validasi modul belum tercatat dalam riwayat modul masuk
+    const [modulMasukRefRows] = await pool.query(
+      'SELECT COUNT(*) AS total FROM detail_modul_masuk WHERE modul_id = ?',
+      [id]
+    );
+    if (modulMasukRefRows[0].total > 0) {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Modul tidak dapat dihapus karena sudah tercatat dalam riwayat modul masuk. Gunakan fitur nonaktifkan modul.',
+      });
+    }
+
     await pool.query('DELETE FROM modul WHERE id = ?', [id]);
     removeLocalUploadFile(targetRows[0].cover);
 
