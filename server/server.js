@@ -12,6 +12,7 @@ import stokOpnameRoutes from './routes/stokOpnameRoutes.js';
 import keranjangRoutes from './routes/keranjangRoutes.js';
 import pesananRoutes from './routes/pesananRoutes.js';
 import verifikasiPembayaranRoutes from './routes/verifikasiPembayaranRoutes.js';
+import laporanRoutes from './routes/laporanRoutes.js';
 import pengirimanRoutes from './routes/pengirimanRoutes.js';
 
 dotenv.config({ path: new URL('./.env', import.meta.url) });
@@ -40,6 +41,7 @@ app.use('/api/stok-opname', stokOpnameRoutes);
 app.use('/api/keranjang', keranjangRoutes);
 app.use('/api/pesanan', pesananRoutes);
 app.use('/api/verifikasi-pembayaran', verifikasiPembayaranRoutes);
+app.use('/api/laporan', laporanRoutes);
 app.use('/api/pengiriman', pengirimanRoutes);
 
 // Rute tes backend
