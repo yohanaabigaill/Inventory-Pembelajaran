@@ -1,7 +1,11 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import pool from './config/database.js';
+import { UPLOADS_ROOT_DIR } from './middlewares/uploadMiddleware.js';
 import authRoutes from './routes/authRoutes.js';
 import jenisModulRoutes from './routes/jenisModulRoutes.js';
 import modulRoutes from './routes/modulRoutes.js';
@@ -19,6 +23,8 @@ dotenv.config({ path: new URL('./.env', import.meta.url) });
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLIENT_DIST_DIR = path.resolve(__dirname, '../client/dist');
 
 // Middleware
 app.use(cors());
@@ -26,7 +32,7 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 // Folder static untuk file upload (gambar)
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', express.static(UPLOADS_ROOT_DIR));
 
 // Rute Autentikasi
 app.use('/api/auth', authRoutes);
@@ -62,6 +68,17 @@ app.get('/api/health', async (req, res) => {
     });
   }
 });
+
+// Layani hasil build React jika tersedia (untuk hosting satu atap seperti Railway)
+if (fs.existsSync(CLIENT_DIST_DIR)) {
+  app.use(express.static(CLIENT_DIST_DIR));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+      return next();
+    }
+    return res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
+  });
+}
 
 // Jalankan server
 app.listen(PORT, () => {
