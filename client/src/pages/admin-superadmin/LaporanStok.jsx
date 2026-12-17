@@ -777,11 +777,24 @@ function SearchableModulDropdown({ value, onChange, options = [] }) {
   const handleToggleItem = (val) => {
     if (val === 'ALL') {
       onChange(['ALL']);
-    } else {
-      onChange([val]);
+      setIsOpen(false);
+      setSearch('');
+      return;
     }
-    setIsOpen(false);
-    setSearch('');
+
+    let nextValues;
+    if (isAllSelected) {
+      nextValues = [val];
+    } else if (selectedValues.includes(val)) {
+      nextValues = selectedValues.filter((v) => v !== val && v !== 'ALL');
+      if (nextValues.length === 0) {
+        nextValues = ['ALL'];
+      }
+    } else {
+      nextValues = [...selectedValues.filter((v) => v !== 'ALL'), val];
+    }
+
+    onChange(nextValues);
   };
 
   const handleTriggerClick = () => {
@@ -910,12 +923,42 @@ function SearchableModulDropdown({ value, onChange, options = [] }) {
                       padding: '9px 12px',
                       fontSize: '13px',
                       fontWeight: isSelected ? '700' : '500',
-                      color: isSelected ? '#ffffff' : '#1e293b',
-                      backgroundColor: isSelected ? '#23573c' : 'transparent',
+                      color: isSelected ? '#1b4332' : '#1e293b',
+                      backgroundColor: isSelected ? '#f2f8f4' : 'transparent',
                       cursor: 'pointer',
                       userSelect: 'none'
                     }}
                   >
+                    <div
+                      style={{
+                        width: '16px',
+                        height: '16px',
+                        borderRadius: '4px',
+                        border: isSelected ? '1px solid #23573c' : '1px solid #cbd5e1',
+                        backgroundColor: isSelected ? '#23573c' : '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: '10px',
+                        flexShrink: 0,
+                        transition: 'all 0.15s ease'
+                      }}
+                    >
+                      {isSelected && (
+                        <svg
+                          width="11"
+                          height="11"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="#ffffff"
+                          strokeWidth="3.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      )}
+                    </div>
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {opt.label}
                     </span>

@@ -16,6 +16,7 @@ import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import TaskAltOutlinedIcon from '@mui/icons-material/TaskAltOutlined';
+import CloudUploadOutlinedIcon from '@mui/icons-material/CloudUploadOutlined';
 
 // Konstanta
 const ONGKIR_FLAT_KURIR = 10000;
@@ -1028,6 +1029,29 @@ function DetailPengirimanModal({
   onSave,
   onPreviewProof
 }) {
+  const [proofFile, setProofFile] = useState(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState(null);
+  const proofInputRef = useRef(null);
+
+  useEffect(() => {
+    setProofFile(null);
+    setProofPreviewUrl(null);
+  }, [selectedDetail.id]);
+
+  useEffect(() => {
+    if (!proofFile) {
+      setProofPreviewUrl(null);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(proofFile);
+    setProofPreviewUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [proofFile]);
+
+  const canAdminUploadProof =
+    (pengirimanList.find((p) => p.id === selectedDetail.id)?.status || selectedDetail.status) !== 'Selesai' &&
+    selectedDetail.status === 'Selesai' &&
+    (selectedDetail.metode === 'Ambil di RSQ Pusat' || selectedDetail.metode === 'Titip ke Ustazah');
   const subtotalModul = useMemo(() => {
     return (selectedDetail.itemModul || []).reduce(
       (sum, item) => sum + (item.harga || 0) * (item.qty || 1),
@@ -1060,15 +1084,16 @@ function DetailPengirimanModal({
   }, [selectedDetail.metode, originalStatus]);
 
   const isLockedByOpname = Boolean(shippingLock?.locked) && originalStatus === 'Perlu Dikirim';
+  const isInsufficientStock = Boolean(selectedDetail.has_kurang_stok) && originalStatus === 'Perlu Dikirim';
 
   // Mengubah status
   const handleStatusChange = (newStatus) => {
-    if (isLockedByOpname && newStatus !== 'Perlu Dikirim') {
+    if ((isLockedByOpname || isInsufficientStock) && newStatus !== 'Perlu Dikirim') {
       return;
     }
     setSelectedDetail((prev) => {
-      const today = new Date().toISOString().split('T')[0];
       const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const formattedDate = `${today} ${timeStr}`;
 
@@ -1131,17 +1156,17 @@ function DetailPengirimanModal({
                   onChange={(newDate) =>
                     setSelectedDetail((prev) => ({ ...prev, tanggalKirim: newDate }))
                   }
-                  disabled={selectedDetail.status === 'Selesai'}
+                  disabled={originalStatus === 'Selesai' || isLockedByOpname || isInsufficientStock}
                 />
               </div>
             </div>
             <div style={styles.detailMetaItem}>
               <span style={styles.detailMetaLabel}>
-                {selectedDetail.status === 'Selesai' ? 'Status' : 'Ubah Status'}
+                {originalStatus === 'Selesai' ? 'Status' : 'Ubah Status'}
               </span>
               <div style={{ marginTop: '2px' }}>
                 <CustomDropdown
-                  disabled={selectedDetail.status === 'Selesai' || isLockedByOpname}
+                  disabled={originalStatus === 'Selesai' || isLockedByOpname || isInsufficientStock}
                   value={selectedDetail.status}
                   onChange={handleStatusChange}
                   options={statusOptions}
@@ -1152,8 +1177,8 @@ function DetailPengirimanModal({
                     fontSize: '12.5px',
                     fontWeight: '700',
                     borderRadius: '10px',
-                    opacity: isLockedByOpname ? 0.65 : 1,
-                    cursor: isLockedByOpname ? 'not-allowed' : 'pointer'
+                    opacity: isLockedByOpname || isInsufficientStock ? 0.65 : 1,
+                    cursor: isLockedByOpname || isInsufficientStock ? 'not-allowed' : 'pointer'
                   }}
                 />
                 {isLockedByOpname && (
@@ -1218,7 +1243,7 @@ function DetailPengirimanModal({
                   lineHeight: '1.45',
                 }}
               >
-                Stok fisik beberapa modul non-PO saat ini kurang dari jumlah pesanan (kekurangan {selectedDetail.total_kekurangan_stok || 0} pcs). Lakukan penambahan stok sebelum mengirim.
+                Stok fisik beberapa modul pada pesanan ini saat ini kurang dari jumlah pesanan (kekurangan {selectedDetail.total_kekurangan_stok || 0} pcs). Lakukan penambahan stok sebelum mengirim.
               </div>
             )}
 
@@ -1299,20 +1324,142 @@ function DetailPengirimanModal({
             </div>
           </div>
 
-          {(selectedDetail.status === 'Selesai' || selectedDetail.status === 'Terkirim') &&
-            Boolean(selectedDetail.buktiSampai?.fotoUrl) && (
-              <div style={styles.detailSection}>
-                <div style={styles.detailSectionTitle}>Foto Bukti Modul Sampai</div>
+          {(canAdminUploadProof ||
+            ((selectedDetail.status === 'Selesai' || selectedDetail.status === 'Terkirim') &&
+              Boolean(selectedDetail.buktiSampai?.fotoUrl))) && (
+            <div style={styles.detailSection}>
+              <div
+                style={{
+                  ...styles.detailSectionTitle,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}
+              >
+                <span>Foto Bukti Modul Sampai</span>
+                {canAdminUploadProof && (
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      color: '#0284c7',
+                      backgroundColor: '#e0f2fe',
+                      padding: '3px 10px',
+                      borderRadius: '999px'
+                    }}
+                  >
+                    Opsional
+                  </span>
+                )}
+              </div>
+
+              {canAdminUploadProof && (
+                <div style={{ marginBottom: '10px' }}>
+                  <input
+                    ref={proofInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/jpg"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] || null;
+                      setProofFile(file);
+                      e.target.value = '';
+                    }}
+                  />
+                  {!proofPreviewUrl ? (
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => proofInputRef.current?.click()}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          proofInputRef.current?.click();
+                        }
+                      }}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const file = e.dataTransfer?.files?.[0] || null;
+                        if (file) setProofFile(file);
+                      }}
+                      style={{
+                        border: '1.5px dashed #cbd5e1',
+                        borderRadius: '14px',
+                        padding: '22px 16px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        textAlign: 'center',
+                        backgroundColor: '#ffffff',
+                        cursor: 'pointer',
+                        transition: 'border-color 0.2s ease, background-color 0.2s ease'
+                      }}
+                    >
+                      <CloudUploadOutlinedIcon sx={{ fontSize: 30, color: '#1b4332', mb: 0.75 }} />
+                      <div style={{ fontSize: '14px', fontWeight: '700', color: '#1b4332' }}>
+                        Unggah Foto Modul
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: '#64748b', marginTop: '3px' }}>
+                        Format: PNG, JPG, JPEG (Maks. 5MB)
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => proofInputRef.current?.click()}
+                        className="btn-secondary-outline"
+                        style={{
+                          padding: '7px 14px',
+                          fontSize: '12.5px',
+                          fontWeight: '600',
+                          borderRadius: '8px',
+                          border: '1px solid #23573c',
+                          backgroundColor: '#f6faf7',
+                          color: '#1a3e2b',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Ganti Foto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProofFile(null)}
+                        style={{
+                          padding: '7px 12px',
+                          fontSize: '12px',
+                          fontWeight: '600',
+                          borderRadius: '8px',
+                          border: '1px solid #fecaca',
+                          backgroundColor: '#fef2f2',
+                          color: '#dc2626',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        Hapus Foto
+                      </button>
+                      <span style={{ fontSize: '12px', color: '#64748b' }}>
+                        {proofFile?.name}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(proofPreviewUrl || selectedDetail.buktiSampai?.fotoUrl) && (
                 <div style={styles.detailReceiptWrapper}>
                   <img
-                    src={selectedDetail.buktiSampai.fotoUrl}
+                    src={proofPreviewUrl || selectedDetail.buktiSampai.fotoUrl}
                     alt="Foto Bukti Diterima"
                     style={{ ...styles.detailReceiptImg, cursor: 'pointer' }}
-                    onClick={() => onPreviewProof(selectedDetail.buktiSampai.fotoUrl)}
+                    onClick={() => onPreviewProof(proofPreviewUrl || selectedDetail.buktiSampai.fotoUrl)}
                   />
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+          )}
         </div>
 
         {/* Tombol Batal & Simpan */}
@@ -1329,7 +1476,7 @@ function DetailPengirimanModal({
           <button
             type="button"
             disabled={isSaving}
-            onClick={() => onSave(selectedDetail)}
+            onClick={() => onSave(selectedDetail, canAdminUploadProof ? proofFile : null)}
             className="btn-primary-green"
             style={{
               ...styles.btnModalSave,
@@ -1459,7 +1606,7 @@ export default function StatusPengiriman() {
   };
 
   // Simpan Perubahan dari Pop-up Detail
-  const handleSaveDetail = async (updatedDetail) => {
+  const handleSaveDetail = async (updatedDetail, proofFile = null) => {
     if (!updatedDetail || isSaving) return;
 
     const prevItem = pengirimanList.find((p) => p.id === updatedDetail.id);
@@ -1479,12 +1626,23 @@ export default function StatusPengiriman() {
     setIsSaving(true);
     try {
       const targetId = updatedDetail.db_id || updatedDetail.id;
-      const res = await apiRequest(`/api/pengiriman/${encodeURIComponent(targetId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({
+      let requestBody;
+      if (proofFile) {
+        const formData = new FormData();
+        formData.append('status_pengiriman', updatedDetail.status);
+        formData.append('tanggal_kirim', updatedDetail.tanggalKirim || '');
+        formData.append('bukti_sampai', proofFile);
+        requestBody = formData;
+      } else {
+        requestBody = JSON.stringify({
           status_pengiriman: updatedDetail.status,
           tanggal_kirim: updatedDetail.tanggalKirim || null,
-        }),
+        });
+      }
+
+      const res = await apiRequest(`/api/pengiriman/${encodeURIComponent(targetId)}/status`, {
+        method: 'PATCH',
+        body: requestBody,
       });
 
       const savedOrder = res?.data;

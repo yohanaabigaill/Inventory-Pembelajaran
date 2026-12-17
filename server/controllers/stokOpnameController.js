@@ -20,6 +20,40 @@ const getTodayIsoDate = () => {
   return `${year}-${month}-${day}`;
 };
 
+const formatLocalDateOnly = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+// Hitung batas akhir stok opname: tanggal 3 bulan berikutnya
+const getOpnameDeadlineInfo = (periode) => {
+  if (!PERIODE_REGEX.test(periode)) {
+    return { deadlineDate: null, isExpired: false };
+  }
+  const [year, month] = periode.split('-').map(Number);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const deadlineDate = `${nextYear}-${String(nextMonth).padStart(2, '0')}-03`;
+  const todayIso = getTodayIsoDate();
+  return {
+    deadlineDate,
+    isExpired: todayIso > deadlineDate,
+  };
+};
+
+// Ambil periode bulan sebelumnya (YYYY-MM)
+const getPreviousPeriode = (periode) => {
+  const [year, month] = periode.split('-').map(Number);
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  return `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
+};
+
 // Ubah tanggal verifikasi ke format untuk tampilan
 const formatVerificationDate = (value) => {
   if (!value) return null;
@@ -86,11 +120,14 @@ const loadPeriodData = async (executor, periode) => {
        ORDER BY m.id ASC`
     );
 
+    const { deadlineDate, isExpired } = getOpnameDeadlineInfo(periode);
     return {
       periode,
       statusPeriode: 'Belum Diinput',
       catatanPenolakan: '',
       tanggalVerifikasi: null,
+      isExpired,
+      deadlineDate,
       items: modulRows.map((row) => ({
         id: row.modul_id,
         modul_id: row.modul_id,
@@ -143,11 +180,14 @@ const loadPeriodData = async (executor, periode) => {
     itemRows = rows;
   }
 
+  const { deadlineDate, isExpired } = getOpnameDeadlineInfo(header.periode);
   return {
     periode: header.periode,
     statusPeriode: header.status_periode,
     catatanPenolakan: header.catatan_penolakan || '',
     tanggalVerifikasi: formatVerificationDate(header.tanggal_verifikasi),
+    isExpired,
+    deadlineDate,
     items: itemRows.map((row) => ({
       id: row.modul_id,
       modul_id: row.modul_id,
@@ -209,6 +249,14 @@ const processStokOpnameSave = async (req, res, mode) => {
     });
   }
 
+  const { isExpired, deadlineDate } = getOpnameDeadlineInfo(periode);
+  if (isExpired) {
+    return res.status(400).json({
+      status: 'error',
+      message: `Batas waktu stok opname untuk periode ${periode} (maksimal ${deadlineDate}) telah berakhir.`,
+    });
+  }
+
   const parsed = buildInputMap(req.body?.items);
   if (parsed.error) {
     return res.status(400).json({
@@ -229,6 +277,18 @@ const processStokOpnameSave = async (req, res, mode) => {
       return res.status(400).json({
         status: 'error',
         message: 'Belum ada data modul untuk dilakukan stok opname.',
+      });
+    }
+
+    const [newerApprovedRows] = await connection.query(
+      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1",
+      [periode]
+    );
+    if (newerApprovedRows.length > 0) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: `Stok opname periode ${periode} tidak dapat diubah karena periode lebih baru (${newerApprovedRows[0].periode}) sudah disetujui.`,
       });
     }
 
@@ -412,6 +472,14 @@ export const verifyStokOpname = async (req, res) => {
     });
   }
 
+  const { isExpired, deadlineDate } = getOpnameDeadlineInfo(periode);
+  if (isExpired) {
+    return res.status(400).json({
+      status: 'error',
+      message: `Batas waktu verifikasi stok opname periode ${periode} (maksimal ${deadlineDate}) telah berakhir.`,
+    });
+  }
+
   const rawDecisions = req.body?.decisions ?? req.body?.items;
   if (!Array.isArray(rawDecisions) || rawDecisions.length === 0) {
     return res.status(400).json({
@@ -447,6 +515,18 @@ export const verifyStokOpname = async (req, res) => {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+
+    const [newerApprovedRows] = await connection.query(
+      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1",
+      [periode]
+    );
+    if (newerApprovedRows.length > 0) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: `Verifikasi periode ${periode} ditolak karena periode yang lebih baru (${newerApprovedRows[0].periode}) sudah berstatus Disetujui.`,
+      });
+    }
 
     const [headerRows] = await connection.query(
       'SELECT id, status_periode FROM stok_opname WHERE periode = ? FOR UPDATE',
@@ -578,40 +658,70 @@ export const verifyStokOpname = async (req, res) => {
   }
 };
 
-// Cek status pengiriman tidak bisa diubah karena stok opname belum disetujui
+// Cek status pengiriman / modul masuk ditahan sementara karena stok opname belum disetujui
 export const getShippingLockStatus = async (executor = pool) => {
+  const currentPeriode = getCurrentPeriode();
+  const todayDay = new Date().getDate();
+
+  // 1. Cek periode aktif (belum kedaluwarsa) yang sedang dalam proses Draf/Menunggu Verifikasi/Ditolak
   const [rows] = await executor.query(
     `SELECT periode, status_periode
      FROM stok_opname
      WHERE status_periode IN ('Draf', 'Menunggu Verifikasi', 'Ditolak')
-     ORDER BY periode DESC
-     LIMIT 1`
+     ORDER BY periode DESC`
   );
 
-  if (rows.length === 0) {
+  const active = rows.find((row) => !getOpnameDeadlineInfo(row.periode).isExpired);
+  if (active) {
+    let message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} sedang diproses.`;
+    if (active.status_periode === 'Draf') {
+      message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} masih berstatus Draf. Ajukan dan tunggu verifikasi Super Admin terlebih dahulu.`;
+    } else if (active.status_periode === 'Menunggu Verifikasi') {
+      message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} sedang Menunggu Verifikasi Super Admin.`;
+    } else if (active.status_periode === 'Ditolak') {
+      message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} Ditolak. Admin wajib revisi dan menunggu persetujuan Super Admin sebelum mengirim.`;
+    }
+
     return {
-      locked: false,
-      periode: getCurrentPeriode(),
-      statusPeriode: null,
-      message: '',
+      locked: true,
+      periode: active.periode,
+      statusPeriode: active.status_periode,
+      message,
     };
   }
 
-  const active = rows[0];
-  let message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} sedang diproses.`;
-  if (active.status_periode === 'Draf') {
-    message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} masih berstatus Draf. Ajukan dan tunggu verifikasi Super Admin terlebih dahulu.`;
-  } else if (active.status_periode === 'Menunggu Verifikasi') {
-    message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} sedang Menunggu Verifikasi Super Admin.`;
-  } else if (active.status_periode === 'Ditolak') {
-    message = `Pengiriman ditahan sementara karena stok opname periode ${active.periode} Ditolak. Admin wajib revisi dan menunggu persetujuan Super Admin sebelum mengirim.`;
+  // 2. Tanggal 1–3 tiap bulan: tahan jika bulan lalu sudah ada modul & opname bulan lalu belum Disetujui
+  if (todayDay <= 3) {
+    const prevPeriode = getPreviousPeriode(currentPeriode);
+    const [modulMinRows] = await executor.query(
+      'SELECT MIN(created_at) AS first_modul_at FROM modul'
+    );
+    const firstModulDate = formatLocalDateOnly(modulMinRows[0]?.first_modul_at);
+    const currentMonthStart = `${currentPeriode}-01`;
+
+    if (firstModulDate && firstModulDate < currentMonthStart) {
+      const [prevRows] = await executor.query(
+        'SELECT status_periode FROM stok_opname WHERE periode = ? LIMIT 1',
+        [prevPeriode]
+      );
+      const prevStatus = prevRows[0]?.status_periode || 'Belum Diinput';
+      if (prevStatus !== 'Disetujui') {
+        return {
+          locked: true,
+          periode: prevPeriode,
+          statusPeriode: prevStatus,
+          message: `Modul Masuk dan Pengiriman ditahan sementara (tanggal 1–3) karena stok opname periode ${prevPeriode} masih berstatus ${prevStatus}. Selesaikan dan tunggu persetujuan Super Admin terlebih dahulu.`,
+        };
+      }
+    }
   }
 
+  // 3. Lewat tanggal 3 tanpa opname aktif yang menggantung -> operasional bulan baru berjalan normal
   return {
-    locked: true,
-    periode: active.periode,
-    statusPeriode: active.status_periode,
-    message,
+    locked: false,
+    periode: currentPeriode,
+    statusPeriode: null,
+    message: '',
   };
 };
 

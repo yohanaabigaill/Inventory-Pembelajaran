@@ -392,6 +392,8 @@ export default function VerifikasiStokOpname() {
     statusPeriode: 'Belum Diinput',
     catatanPenolakan: '',
     tanggalVerifikasi: null,
+    isExpired: false,
+    deadlineDate: null,
     items: []
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -482,6 +484,8 @@ export default function VerifikasiStokOpname() {
           statusPeriode: data.statusPeriode || 'Belum Diinput',
           catatanPenolakan: data.catatanPenolakan || '',
           tanggalVerifikasi: data.tanggalVerifikasi || null,
+          isExpired: Boolean(data.isExpired),
+          deadlineDate: data.deadlineDate || null,
           items: Array.isArray(data.items) ? data.items : []
         });
       } catch (err) {
@@ -522,9 +526,10 @@ export default function VerifikasiStokOpname() {
   const isPeriodDitolak = statusPeriode === 'Ditolak';
   const isPeriodDisetujui = statusPeriode === 'Disetujui';
   const isPeriodMenunggu = statusPeriode === 'Menunggu Verifikasi';
+  const isPeriodExpired = Boolean(currentPeriodData.isExpired) && !isPeriodDisetujui;
   const isPeriodFinalized = isPeriodDisetujui || isPeriodDitolak;
-  const isNotSubmitted = statusPeriode === 'Belum Diinput' || statusPeriode === 'Draf' || isFutureMonth;
-  const isCanVerify = !isFutureMonth && isPeriodMenunggu;
+  const isNotSubmitted = statusPeriode === 'Belum Diinput' || statusPeriode === 'Draf' || isFutureMonth || isPeriodExpired;
+  const isCanVerify = !isFutureMonth && !isPeriodExpired && isPeriodMenunggu;
   const isAllVerified = isCanVerify && currentItems.length > 0 && (disetujuiCount + ditolakCount === currentItems.length);
   const belumDiverifikasiCount = currentItems.length - (disetujuiCount + ditolakCount);
 
@@ -699,7 +704,7 @@ export default function VerifikasiStokOpname() {
           )}
 
           {/* Status Periode Banner */}
-          {!isPeriodDitolak && (() => {
+          {(!isPeriodDitolak || isPeriodExpired) && (() => {
             const bannerConfig = isFutureMonth
               ? {
                   variant: styles.statusBannerEmpty,
@@ -709,6 +714,15 @@ export default function VerifikasiStokOpname() {
                   title: 'Periode Belum Tersedia',
                   desc: `Stok opname belum dapat dilakukan untuk periode ${effectiveBulan} ${effectiveYear}.`
                 }
+              : isPeriodExpired
+                ? {
+                    variant: styles.statusBannerEmpty,
+                    icon: <AccessTimeOutlinedIcon sx={{ fontSize: 22, color: '#b45309' }} />,
+                    titleColor: '#92400e',
+                    descColor: '#b45309',
+                    title: 'Batas Waktu Opname Berakhir',
+                    desc: `Batas waktu verifikasi stok opname untuk periode ${effectiveBulan} ${effectiveYear} telah berakhir.`
+                  }
               : isPeriodDisetujui
                 ? {
                     variant: styles.statusBannerApproved,
