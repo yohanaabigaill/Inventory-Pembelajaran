@@ -1,12 +1,18 @@
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import multer from 'multer';
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export const UPLOADS_ROOT_DIR = path.resolve(__dirname, '../uploads');
+
 const UPLOAD_DIRS = {
-  modul: path.resolve('uploads/modul'),
-  profile: path.resolve('uploads/profile'),
-  buktiPembayaran: path.resolve('uploads/bukti-pembayaran'),
-  buktiSampai: path.resolve('uploads/bukti-sampai'),
+  modul: path.join(UPLOADS_ROOT_DIR, 'modul'),
+  profile: path.join(UPLOADS_ROOT_DIR, 'profile'),
+  buktiPembayaran: path.join(UPLOADS_ROOT_DIR, 'bukti-pembayaran'),
+  buktiSampai: path.join(UPLOADS_ROOT_DIR, 'bukti-sampai'),
 };
 const MAX_IMAGE_SIZE_BYTES = 2 * 1024 * 1024;
 const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
