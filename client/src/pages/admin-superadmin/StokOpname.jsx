@@ -388,6 +388,8 @@ export default function StokOpname() {
     statusPeriode: 'Belum Diinput',
     catatanPenolakan: '',
     tanggalVerifikasi: null,
+    isExpired: false,
+    deadlineDate: null,
     items: []
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -473,6 +475,8 @@ export default function StokOpname() {
           statusPeriode: data.statusPeriode || 'Belum Diinput',
           catatanPenolakan: data.catatanPenolakan || '',
           tanggalVerifikasi: data.tanggalVerifikasi || null,
+          isExpired: Boolean(data.isExpired),
+          deadlineDate: data.deadlineDate || null,
           items: Array.isArray(data.items) ? data.items : []
         });
       } catch (err) {
@@ -501,11 +505,12 @@ export default function StokOpname() {
   const isPeriodDisetujui =
     statusPeriode === 'Disetujui' ||
     (!isPeriodDitolak && !isPeriodMenunggu && currentModulList.length > 0 && currentModulList.every((it) => it.status === 'Disetujui'));
-  const isPeriodDisabled = isPeriodDisetujui || isPeriodMenunggu || isFutureMonth;
+  const isPeriodExpired = Boolean(currentPeriodData.isExpired) && !isPeriodDisetujui;
+  const isPeriodDisabled = isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isPeriodExpired;
 
   // Handler Perubahan Input Fisik
   const handleFisikChange = (id, val) => {
-    if (isFutureMonth || isPeriodDisetujui || isPeriodMenunggu) return;
+    if (isFutureMonth || isPeriodDisetujui || isPeriodMenunggu || isPeriodExpired) return;
     const numericVal = val === '' ? '' : parseInt(val, 10);
     if (numericVal !== '' && isNaN(numericVal)) return;
 
@@ -718,7 +723,7 @@ export default function StokOpname() {
           )}
 
           {/* Status Periode Banner */}
-          {!isPeriodDitolak && (() => {
+          {(!isPeriodDitolak || isPeriodExpired) && (() => {
             const bannerConfig = isFutureMonth
               ? {
                   variant: styles.statusBannerEmpty,
@@ -728,6 +733,15 @@ export default function StokOpname() {
                   title: 'Periode Belum Tersedia',
                   desc: `Stok opname belum dapat dilakukan untuk periode ${effectiveBulan} ${effectiveYear}.`,
                 }
+              : isPeriodExpired
+                ? {
+                    variant: styles.statusBannerEmpty,
+                    icon: <AccessTimeOutlinedIcon sx={{ fontSize: 22, color: '#b45309' }} />,
+                    titleColor: '#92400e',
+                    descColor: '#b45309',
+                    title: 'Batas Waktu Opname Berakhir',
+                    desc: `Batas waktu penginputan stok opname untuk periode ${effectiveBulan} ${effectiveYear} telah berakhir.`,
+                  }
               : isPeriodDisetujui
                 ? {
                     variant: styles.statusBannerApproved,
@@ -1166,13 +1180,13 @@ export default function StokOpname() {
 
               {/* Tombol Ajukan Verifikasi */}
               <button
-                disabled={isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting}
+                disabled={isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isPeriodExpired || isSubmitting}
                 onClick={handleAjukanVerifikasi}
                 className="btn-primary-green"
                 style={{
                   ...styles.btnAjukan,
-                  ...(isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isSubmitting ? styles.btnActionDisabled : {}),
-                  ...(isPeriodDitolak ? { backgroundColor: '#23573c', color: '#ffffff' } : {})
+                  ...(isPeriodDisetujui || isPeriodMenunggu || isFutureMonth || isPeriodExpired || isSubmitting ? styles.btnActionDisabled : {}),
+                  ...(isPeriodDitolak && !isPeriodExpired ? { backgroundColor: '#23573c', color: '#ffffff' } : {})
                 }}
               >
                 <SendOutlinedIcon sx={{ fontSize: 16 }} />

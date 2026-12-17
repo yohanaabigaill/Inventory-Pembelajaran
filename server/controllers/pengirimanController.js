@@ -12,6 +12,13 @@ import { getShippingLockStatus } from './stokOpnameController.js';
 const ALLOWED_SHIPPING_STATUSES = new Set(['Perlu Dikirim', 'Dikirim', 'Selesai']);
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
+const isValidIsoCalendarDate = (value) => {
+  if (!ISO_DATE_REGEX.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+};
+
 const removeUploadedFile = (file) => {
   if (!file?.path) return;
   try {
@@ -234,17 +241,20 @@ export const updateStatusPengiriman = async (req, res) => {
       });
     }
 
+    const hasTanggalField =
+      Object.prototype.hasOwnProperty.call(req.body, 'tanggal_kirim') ||
+      Object.prototype.hasOwnProperty.call(req.body, 'tanggalKirim');
     const rawTanggalKirim = req.body.tanggal_kirim ?? req.body.tanggalKirim;
     const requestedTanggalKirim =
       rawTanggalKirim !== undefined && rawTanggalKirim !== null
         ? String(rawTanggalKirim).trim()
         : null;
 
-    if (requestedTanggalKirim && !ISO_DATE_REGEX.test(requestedTanggalKirim)) {
+    if (requestedTanggalKirim && !isValidIsoCalendarDate(requestedTanggalKirim)) {
       removeUploadedFile(req.file);
       return res.status(400).json({
         status: 'error',
-        message: 'Format tanggal pengiriman harus YYYY-MM-DD.',
+        message: 'Tanggal pengiriman tidak valid. Gunakan format kalender YYYY-MM-DD.',
       });
     }
 
@@ -388,11 +398,24 @@ export const updateStatusPengiriman = async (req, res) => {
       }
     }
 
+    const isAdminAllowedProofMethod =
+      pesanan.metode_pengiriman === 'Ambil di RSQ Pusat' ||
+      pesanan.metode_pengiriman === 'Titip ke Ustazah';
+
+    if (req.file && (rawNextStatus !== 'Selesai' || !isAdminAllowedProofMethod)) {
+      await connection.rollback();
+      removeUploadedFile(req.file);
+      return res.status(400).json({
+        status: 'error',
+        message:
+          'Upload foto bukti sampai oleh Admin hanya diperbolehkan untuk metode Ambil di RSQ Pusat atau Titip ke Ustazah saat status diubah menjadi Selesai.',
+      });
+    }
+
     const existingTanggalKirim = formatLocalIsoDate(pesanan.tanggal_kirim);
-    const nextTanggalKirim =
-      requestedTanggalKirim !== null
-        ? (requestedTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null))
-        : (existingTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null));
+    const nextTanggalKirim = hasTanggalField
+      ? (requestedTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null))
+      : (existingTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null));
 
     const nextBuktiSampai = req.file
       ? `/uploads/bukti-sampai/${req.file.filename}`

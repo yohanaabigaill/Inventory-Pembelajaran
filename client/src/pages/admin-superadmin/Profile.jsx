@@ -4,6 +4,15 @@ import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
 import { apiRequest, getAuthItem, updateAuthUser } from '../../utils/api';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const resolveProfilePhotoUrl = (photo) => {
+  if (!photo) return null;
+  if (photo.startsWith('data:') || photo.startsWith('http://') || photo.startsWith('https://')) {
+    return photo;
+  }
+  return `${API_BASE_URL}${photo.startsWith('/') ? '' : '/'}${photo}`;
+};
+
 // Icons
 import EmailOutlinedIcon from '@mui/icons-material/EmailOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
@@ -54,6 +63,7 @@ export default function Profile() {
     : 'AD';
 
   // Form Edit
+  const [editEmail, setEditEmail] = useState(defaultEmail);
   const [editName, setEditName] = useState(defaultName);
   const [editPhone, setEditPhone] = useState(defaultPhone);
   const [editAddress, setEditAddress] = useState('');
@@ -80,6 +90,7 @@ export default function Profile() {
 
         setActiveRole(nextRole);
         setProfileEmail(nextEmail);
+        setEditEmail(nextEmail);
         setProfileName(nextName);
         setProfilePhone(nextPhone);
         setProfileAddress(nextAddress);
@@ -114,6 +125,7 @@ export default function Profile() {
   const [changePassword, setChangePassword] = useState(false);
 
   const [passwordData, setPasswordData] = useState({
+    currentPassword: '',
     newPassword: '',
     confirmPassword: ''
   });
@@ -122,6 +134,7 @@ export default function Profile() {
   const [errors, setErrors] = useState({});
 
   // Password (Tampil/Hide)
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
 
@@ -152,11 +165,12 @@ export default function Profile() {
     setEditPhoto(profilePhoto);
     setEditPhotoFile(null);
     setRemovePhoto(false);
+    setEditEmail(profileEmail);
     setEditName(profileName);
     setEditPhone(profilePhone);
     setEditAddress(profileAddress);
     setChangePassword(false);
-    setPasswordData({ newPassword: '', confirmPassword: '' });
+    setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
     setErrors({});
     setIsEditing(true);
   };
@@ -166,11 +180,12 @@ export default function Profile() {
     setEditPhoto(profilePhoto);
     setEditPhotoFile(null);
     setRemovePhoto(false);
+    setEditEmail(profileEmail);
     setEditName(profileName);
     setEditPhone(profilePhone);
     setEditAddress(profileAddress);
     setChangePassword(false);
-    setPasswordData({ newPassword: '', confirmPassword: '' });
+    setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
     setErrors({});
     setIsEditing(false);
   };
@@ -240,6 +255,18 @@ export default function Profile() {
     if (isSaving) return;
     const newErrors = {};
 
+    // Validasi Email (Admin & Super Admin)
+    const canEditEmail = !isSantri;
+    const normalizedEditEmail = editEmail.trim().toLowerCase();
+    if (canEditEmail) {
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!normalizedEditEmail) {
+        newErrors.email = 'Email wajib diisi';
+      } else if (!emailRegex.test(normalizedEditEmail)) {
+        newErrors.email = 'Format email tidak valid';
+      }
+    }
+
     // Validasi Nama Lengkap & No. WA
     if (isSantri) {
       if (!editName.trim()) {
@@ -259,6 +286,9 @@ export default function Profile() {
 
     // Validasi Kata Sandi
     if (changePassword) {
+      if (!passwordData.currentPassword.trim()) {
+        newErrors.currentPassword = 'Kata sandi lama wajib diisi';
+      }
       if (!passwordData.newPassword.trim()) {
         newErrors.newPassword = 'Kata sandi baru wajib diisi';
       } else if (passwordData.newPassword.length < 8) {
@@ -274,12 +304,13 @@ export default function Profile() {
 
     // Cek apakah ada perubahan
     const isPhotoChanged = Boolean(editPhotoFile) || (removePhoto && Boolean(profilePhoto));
+    const isEmailChanged = canEditEmail && normalizedEditEmail !== (profileEmail || '').trim().toLowerCase();
     const isNameChanged = isSantri && editName.trim() !== profileName;
     const isPhoneChanged = isSantri && editPhone.trim() !== profilePhone;
     const isAddressChanged = isSantri && editAddress.trim() !== profileAddress;
     const isPassChanged = changePassword;
 
-    if (!isPhotoChanged && !isNameChanged && !isPhoneChanged && !isAddressChanged && !isPassChanged) {
+    if (!isPhotoChanged && !isEmailChanged && !isNameChanged && !isPhoneChanged && !isAddressChanged && !isPassChanged) {
       showToast('Tidak ada data yang diubah', 'info');
       setIsEditing(false);
       return;
@@ -294,6 +325,9 @@ export default function Profile() {
     setIsSaving(true);
     try {
       const formData = new FormData();
+      if (canEditEmail && isEmailChanged) {
+        formData.append('email', normalizedEditEmail);
+      }
       if (isSantri) {
         formData.append('nama', editName.trim());
         formData.append('no_hp', editPhone.trim());
@@ -306,6 +340,7 @@ export default function Profile() {
       }
       if (changePassword) {
         formData.append('changePassword', 'true');
+        formData.append('currentPassword', passwordData.currentPassword);
         formData.append('newPassword', passwordData.newPassword);
         formData.append('confirmPassword', passwordData.confirmPassword);
       }
@@ -317,10 +352,13 @@ export default function Profile() {
 
       const updatedUser = res?.user;
       if (updatedUser) {
+        const nextEmail = updatedUser.email || profileEmail;
         const nextName = updatedUser.nama || '';
         const nextPhone = updatedUser.no_hp || '';
         const nextAddress = updatedUser.alamat || '';
         const nextPhoto = updatedUser.foto || null;
+        setProfileEmail(nextEmail);
+        setEditEmail(nextEmail);
         setProfileName(nextName);
         setProfilePhone(nextPhone);
         setProfileAddress(nextAddress);
@@ -331,6 +369,7 @@ export default function Profile() {
         setEditPhoto(nextPhoto);
 
         updateAuthUser({
+          email: nextEmail,
           nama: nextName,
           no_hp: nextPhone,
         });
@@ -339,7 +378,7 @@ export default function Profile() {
       setEditPhotoFile(null);
       setRemovePhoto(false);
       setErrors({});
-      setPasswordData({ newPassword: '', confirmPassword: '' });
+      setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
       setChangePassword(false);
       setIsEditing(false);
       showToast(res?.message || 'Profil berhasil diperbarui!', 'success');
@@ -439,7 +478,7 @@ export default function Profile() {
                 <div style={styles.avatarViewWrapper}>
                   {profilePhoto ? (
                     <img
-                      src={profilePhoto}
+                      src={resolveProfilePhotoUrl(profilePhoto)}
                       alt={roleDisplay}
                       style={styles.avatarViewImg}
                     />
@@ -556,7 +595,7 @@ export default function Profile() {
                     <div style={styles.photoAvatarWrapper}>
                       {editPhoto ? (
                         <img
-                          src={editPhoto}
+                          src={resolveProfilePhotoUrl(editPhoto)}
                           alt="Pratinjau Foto"
                           style={styles.photoAvatarImg}
                         />
@@ -625,29 +664,61 @@ export default function Profile() {
                     )}
                   </div>
 
-                  {/* Email Disabled */}
+                  {/* Email (Bisa diubah oleh Super Admin & Admin, tidak bisa oleh Santri) */}
                   <div style={styles.formGroup}>
                     <label style={styles.label}>Email</label>
-                    <div style={{ ...styles.inputWrapper, cursor: 'not-allowed' }}>
-                      <EmailOutlinedIcon
-                        sx={{
-                          ...styles.inputIcon,
-                          color: '#94a3b8'
-                        }}
-                      />
-                      <input
-                        type="email"
-                        value={profileEmail}
-                        readOnly
-                        tabIndex={-1}
-                        style={{
-                          ...styles.disabledInputField,
-                          cursor: 'not-allowed',
-                          pointerEvents: 'auto'
-                        }}
-                        placeholder="nama@gmail.com"
-                      />
-                    </div>
+                    {isSantri ? (
+                      <div style={{ ...styles.inputWrapper, cursor: 'not-allowed' }}>
+                        <EmailOutlinedIcon
+                          sx={{
+                            ...styles.inputIcon,
+                            color: '#94a3b8'
+                          }}
+                        />
+                        <input
+                          type="email"
+                          value={profileEmail}
+                          readOnly
+                          tabIndex={-1}
+                          style={{
+                            ...styles.disabledInputField,
+                            cursor: 'not-allowed',
+                            pointerEvents: 'auto'
+                          }}
+                          placeholder="nama@gmail.com"
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div style={styles.inputWrapper}>
+                          <EmailOutlinedIcon
+                            sx={{
+                              ...styles.inputIcon,
+                              color: errors.email ? '#ef4444' : '#23573c'
+                            }}
+                          />
+                          <input
+                            id="input-edit-email"
+                            type="email"
+                            value={editEmail}
+                            onChange={(e) => {
+                              setEditEmail(e.target.value);
+                              if (errors.email) {
+                                setErrors((prev) => ({ ...prev, email: '' }));
+                              }
+                            }}
+                            style={{
+                              ...styles.inputField,
+                              borderColor: errors.email ? '#ef4444' : '#23573c'
+                            }}
+                            placeholder="nama@gmail.com"
+                          />
+                        </div>
+                        {errors.email && (
+                          <span style={styles.errorText}>{errors.email}</span>
+                        )}
+                      </>
+                    )}
                   </div>
 
                   {/* Input Nama & No. WA jika role sebagai Santri */}
@@ -776,9 +847,10 @@ export default function Profile() {
                           const isChecked = e.target.checked;
                           setChangePassword(isChecked);
                           if (!isChecked) {
-                            setPasswordData({ newPassword: '', confirmPassword: '' });
+                            setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
                             setErrors((prev) => {
                               const updated = { ...prev };
+                              delete updated.currentPassword;
                               delete updated.newPassword;
                               delete updated.confirmPassword;
                               return updated;
@@ -807,6 +879,49 @@ export default function Profile() {
                   {/* Form Kata Sandi */}
                   {changePassword && (
                     <>
+                      {/* Kata Sandi Lama */}
+                      <div style={styles.formGroup}>
+                        <label style={styles.label}>Kata Sandi Lama</label>
+                        <div style={styles.inputWrapper}>
+                          <LockOutlinedIcon
+                            sx={{
+                              ...styles.inputIcon,
+                              color: errors.currentPassword ? '#ef4444' : '#23573c'
+                            }}
+                          />
+                          <input
+                            id="input-current-password"
+                            type={showCurrentPass ? 'text' : 'password'}
+                            name="currentPassword"
+                            value={passwordData.currentPassword}
+                            onChange={handlePasswordChange}
+                            style={{
+                              ...styles.inputField,
+                              borderColor: errors.currentPassword ? '#ef4444' : '#23573c'
+                            }}
+                            placeholder="Masukkan Kata Sandi Lama"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowCurrentPass(!showCurrentPass)}
+                            style={{
+                              ...styles.eyeBtn,
+                              color: errors.currentPassword ? '#ef4444' : '#23573c'
+                            }}
+                            aria-label="Toggle Current Password Visibility"
+                          >
+                            {showCurrentPass ? (
+                              <VisibilityOffOutlinedIcon sx={{ fontSize: 19 }} />
+                            ) : (
+                              <VisibilityOutlinedIcon sx={{ fontSize: 19 }} />
+                            )}
+                          </button>
+                        </div>
+                        {errors.currentPassword && (
+                          <span style={styles.errorText}>{errors.currentPassword}</span>
+                        )}
+                      </div>
+
                       {/* Kata Sandi Baru */}
                       <div style={styles.formGroup}>
                         <label style={styles.label}>Kata Sandi Baru</label>

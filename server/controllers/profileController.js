@@ -38,7 +38,7 @@ export const updateProfile = async (req, res) => {
 
   try {
     const [existingRows] = await pool.query(
-      'SELECT id, nama, email, role, no_hp, alamat, foto FROM users WHERE id = ? LIMIT 1',
+      'SELECT id, nama, email, password, role, no_hp, alamat, foto FROM users WHERE id = ? LIMIT 1',
       [req.user.id]
     );
 
@@ -52,6 +52,49 @@ export const updateProfile = async (req, res) => {
 
     const existingUser = existingRows[0];
     const isSantri = existingUser.role === 'santri';
+    const canEditEmail = existingUser.role === 'admin' || existingUser.role === 'super_admin';
+
+    // Validasi email khusus role admin dan super_admin
+    let nextEmail = existingUser.email;
+    if (canEditEmail && req.body.email !== undefined) {
+      const rawEmail = String(req.body.email).trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+      if (!rawEmail) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'email',
+          message: 'Email wajib diisi.',
+        });
+      }
+
+      if (!emailRegex.test(rawEmail)) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'email',
+          message: 'Format email tidak valid.',
+        });
+      }
+
+      if (rawEmail !== String(existingUser.email || '').toLowerCase()) {
+        const [duplicateRows] = await pool.query(
+          'SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1',
+          [rawEmail, existingUser.id]
+        );
+        if (duplicateRows.length > 0) {
+          if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+          return res.status(400).json({
+            status: 'error',
+            field: 'email',
+            message: 'Email sudah digunakan oleh akun lain.',
+          });
+        }
+      }
+
+      nextEmail = rawEmail;
+    }
 
     // Validasi nama, no_hp, dan alamat untuk role santri
     let nextNama = existingUser.nama;
@@ -121,8 +164,28 @@ export const updateProfile = async (req, res) => {
 
     let hashedPassword = null;
     if (wantsPasswordChange) {
+      const currentPassword = String(req.body.currentPassword ?? req.body.oldPassword ?? '');
       const newPassword = String(req.body.newPassword ?? '');
       const confirmPassword = String(req.body.confirmPassword ?? '');
+
+      if (!currentPassword.trim()) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'currentPassword',
+          message: 'Kata sandi lama wajib diisi.',
+        });
+      }
+
+      const isCurrentMatch = await bcrypt.compare(currentPassword, existingUser.password || '');
+      if (!isCurrentMatch) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'currentPassword',
+          message: 'Kata sandi lama tidak sesuai.',
+        });
+      }
 
       if (!newPassword.trim()) {
         if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
@@ -173,8 +236,8 @@ export const updateProfile = async (req, res) => {
       nextFoto = null;
     }
 
-    const updateFields = ['nama = ?', 'no_hp = ?', 'alamat = ?', 'foto = ?'];
-    const updateValues = [nextNama, nextNoHp, nextAlamat, nextFoto];
+    const updateFields = ['email = ?', 'nama = ?', 'no_hp = ?', 'alamat = ?', 'foto = ?'];
+    const updateValues = [nextEmail, nextNama, nextNoHp, nextAlamat, nextFoto];
 
     if (hashedPassword) {
       updateFields.push('password = ?');

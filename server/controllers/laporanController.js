@@ -125,10 +125,17 @@ const fetchAllStockMutations = async () => {
        AND p.status_pembayaran NOT IN ('Dibatalkan', 'Ditolak', 'Kedaluwarsa')`
   );
 
-  // Penyesuaian stok opname yang sudah disetujui (dipakai di Stok Card)
+  // Penyesuaian stok opname yang sudah disetujui (tanggal dicatat pada akhir bulan periode opname)
   const [opnameRows] = await pool.query(
     `SELECT dso.modul_id,
-            DATE_FORMAT(COALESCE(so.tanggal_verifikasi, so.tanggal_opname), '%Y-%m-%d') AS tanggal,
+            DATE_FORMAT(
+              COALESCE(
+                LAST_DAY(STR_TO_DATE(CONCAT(so.periode, '-01'), '%Y-%m-%d')),
+                so.tanggal_verifikasi,
+                so.tanggal_opname
+              ),
+              '%Y-%m-%d'
+            ) AS tanggal,
             COALESCE(so.tanggal_verifikasi, so.created_at) AS sort_time,
             'OPNAME' AS tipe,
             CONCAT('Stok opname (', COALESCE(so.periode, ''), ')') AS keterangan,
@@ -143,8 +150,12 @@ const fetchAllStockMutations = async () => {
      WHERE so.status_periode = 'Disetujui'`
   );
 
+  // Pada hari yang sama, urutkan MASUK lebih dulu sebelum KELUAR, lalu OPNAME sebagai penutup
+  const TYPE_ORDER = { MASUK: 1, KELUAR: 2, OPNAME: 3 };
   return [...masukRows, ...keluarRows, ...opnameRows].sort((a, b) => {
     if (a.tanggal !== b.tanggal) return a.tanggal > b.tanggal ? 1 : -1;
+    const orderDiff = (TYPE_ORDER[a.tipe] || 9) - (TYPE_ORDER[b.tipe] || 9);
+    if (orderDiff !== 0) return orderDiff;
     return new Date(a.sort_time).getTime() - new Date(b.sort_time).getTime();
   });
 };
@@ -152,15 +163,20 @@ const fetchAllStockMutations = async () => {
 // Data untuk salah satu dari 6 jenis laporan
 const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulFilter }) => {
   const [modulRows] = await pool.query(
-    `SELECT id, judul_modul, stok_fisik
+    `SELECT id, judul_modul, stok_fisik, is_active
      FROM modul
      ORDER BY id ASC`
   );
 
-  const modulOptions = modulRows.map((m) => ({
-    id: m.id,
-    nama: m.judul_modul,
-  }));
+  const isModulActive = (m) => Number(m.is_active ?? 1) === 1;
+  const formatModulName = (m) => (isModulActive(m) ? m.judul_modul : `${m.judul_modul} (Nonaktif)`);
+
+  const modulOptions = modulRows
+    .filter(isModulActive)
+    .map((m) => ({
+      id: m.id,
+      nama: m.judul_modul,
+    }));
 
   const targetModuls =
     modulFilter.length > 0
@@ -178,59 +194,48 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
       mutByModul.get(mut.modul_id).push(mut);
     }
 
-    const isEndMonth = (() => {
-      if (!endDate || !ISO_DATE_REGEX.test(endDate)) return false;
-      const [y, m, d] = endDate.split('-').map(Number);
-      const lastDay = new Date(y, m, 0).getDate();
-      return d >= lastDay;
-    })();
+    const data = targetModuls
+      .map((m) => {
+        const allMut = mutByModul.get(m.id) || [];
+        const currentFisik = Number(m.stok_fisik ?? 0);
 
-    const data = targetModuls.map((m) => {
-      const allMut = mutByModul.get(m.id) || [];
-      const currentFisik = Number(m.stok_fisik ?? 0);
+        // Hitung stok awal tepat sebelum startDate dari stok_fisik saat ini
+        const netFromStart = allMut
+          .filter((t) => !startDate || t.tanggal >= startDate)
+          .reduce((sum, t) => sum + Number(t.qty_masuk || 0) - Number(t.qty_keluar || 0), 0);
+        const stokAwal = Math.max(0, currentFisik - netFromStart);
 
-      // Hitung stok awal tepat sebelum startDate dari stok_fisik saat ini
-      const netFromStart = allMut
-        .filter((t) => !startDate || t.tanggal >= startDate)
-        .reduce((sum, t) => sum + Number(t.qty_masuk || 0) - Number(t.qty_keluar || 0), 0);
-      const stokAwal = Math.max(0, currentFisik - netFromStart);
+        const periodMut = allMut.filter(
+          (t) => (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate)
+        );
 
-      const periodMut = allMut.filter(
-        (t) => (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate)
-      );
-
-      let runningSaldo = stokAwal;
-      const rows = periodMut.map((t) => {
-        const masuk = Number(t.qty_masuk || 0) > 0 ? Number(t.qty_masuk) : null;
-        const keluar = Number(t.qty_keluar || 0) > 0 ? Number(t.qty_keluar) : null;
-        runningSaldo = Math.max(0, runningSaldo + (masuk || 0) - (keluar || 0));
-        return {
-          tanggal: t.tanggal,
-          keterangan: t.keterangan,
-          masuk,
-          keluar,
-          saldo: runningSaldo,
-        };
-      });
-
-      const hasOpnameRow = rows.some((r) => r.keterangan.toLowerCase().includes('stok opname'));
-      if (isEndMonth && !hasOpnameRow) {
-        rows.push({
-          tanggal: endDate,
-          keterangan: 'Stok opname',
-          masuk: null,
-          keluar: null,
-          saldo: runningSaldo,
+        let runningSaldo = stokAwal;
+        const rows = periodMut.map((t) => {
+          const masuk = Number(t.qty_masuk || 0) > 0 ? Number(t.qty_masuk) : null;
+          const keluar = Number(t.qty_keluar || 0) > 0 ? Number(t.qty_keluar) : null;
+          runningSaldo = runningSaldo + (masuk || 0) - (keluar || 0);
+          return {
+            tanggal: t.tanggal,
+            keterangan: t.keterangan,
+            masuk,
+            keluar,
+            saldo: runningSaldo,
+          };
         });
-      }
 
-      return {
-        id: m.id,
-        namaModul: m.judul_modul,
-        stokAwal,
-        rows,
-      };
-    });
+        // Sembunyikan modul nonaktif jika tidak memiliki riwayat mutasi pada periode ini
+        if (!isModulActive(m) && rows.length === 0) {
+          return null;
+        }
+
+        return {
+          id: m.id,
+          namaModul: formatModulName(m),
+          stokAwal,
+          rows,
+        };
+      })
+      .filter(Boolean);
 
     return { data, modulOptions };
   }
@@ -251,17 +256,25 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
       }
     }
 
-    const data = targetModuls.map((m, idx) => {
-      const currentFisik = Number(m.stok_fisik ?? 0);
-      const netAfter = netAfterByModul.get(m.id) || 0;
-      const stokAkhir = Math.max(0, currentFisik - netAfter);
-      return {
+    const data = targetModuls
+      .map((m) => {
+        const currentFisik = Number(m.stok_fisik ?? 0);
+        const netAfter = netAfterByModul.get(m.id) || 0;
+        const stokAkhir = Math.max(0, currentFisik - netAfter);
+        if (!isModulActive(m) && stokAkhir === 0) {
+          return null;
+        }
+        return {
+          id: m.id,
+          namaModul: formatModulName(m),
+          stokAkhir,
+        };
+      })
+      .filter(Boolean)
+      .map((row, idx) => ({
         no: idx + 1,
-        id: m.id,
-        namaModul: m.judul_modul,
-        stokAkhir,
-      };
-    });
+        ...row,
+      }));
 
     return { data, modulOptions };
   }
@@ -350,29 +363,36 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
   const mutations = await fetchAllStockMutations();
   const targetType = isMasuk ? 'MASUK' : 'KELUAR';
 
-  const data = targetModuls.map((m) => {
-    const records = mutations.filter(
-      (t) =>
-        t.modul_id === m.id &&
-        t.tipe === targetType &&
-        (!startDate || t.tanggal >= startDate) &&
-        (!endDate || t.tanggal <= endDate)
-    );
+  const data = targetModuls
+    .map((m) => {
+      const records = mutations.filter(
+        (t) =>
+          t.modul_id === m.id &&
+          t.tipe === targetType &&
+          (!startDate || t.tanggal >= startDate) &&
+          (!endDate || t.tanggal <= endDate)
+      );
 
-    const rows = records.map((r) => ({
-      tanggal: r.tanggal,
-      keterangan: r.keterangan,
-      jumlah: isMasuk ? Number(r.qty_masuk || 0) : Number(r.qty_keluar || 0),
-    }));
+      const rows = records.map((r) => ({
+        tanggal: r.tanggal,
+        keterangan: r.keterangan,
+        jumlah: isMasuk ? Number(r.qty_masuk || 0) : Number(r.qty_keluar || 0),
+      }));
 
-    const totalJumlah = rows.reduce((sum, r) => sum + r.jumlah, 0);
-    return {
-      id: m.id,
-      namaModul: m.judul_modul,
-      rows,
-      totalJumlah,
-    };
-  });
+      // Sembunyikan modul nonaktif jika tidak memiliki transaksi pada periode ini
+      if (!isModulActive(m) && rows.length === 0) {
+        return null;
+      }
+
+      const totalJumlah = rows.reduce((sum, r) => sum + r.jumlah, 0);
+      return {
+        id: m.id,
+        namaModul: formatModulName(m),
+        rows,
+        totalJumlah,
+      };
+    })
+    .filter(Boolean);
 
   return { data, modulOptions };
 };

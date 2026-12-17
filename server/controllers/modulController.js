@@ -191,13 +191,14 @@ export const getModulById = async (req, res) => {
     }
 
     await ensureModulActiveColumn();
+    const isSantri = req.user?.role === 'santri';
     const [rows] = await pool.query(
       `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
               m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
-       WHERE m.id = ? LIMIT 1`,
+       WHERE m.id = ?${isSantri ? ' AND m.is_active = 1' : ''} LIMIT 1`,
       [id]
     );
 
@@ -282,7 +283,7 @@ export const createModul = async (req, res) => {
     const [createdRows] = await pool.query(
       `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
-              m.stok_tersedia, m.status, m.cover, m.created_at
+              m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
        WHERE m.id = ? LIMIT 1`,
@@ -402,7 +403,7 @@ export const updateModul = async (req, res) => {
     const [updatedRows] = await pool.query(
       `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               m.hpp, m.harga_jual, m.stok_fisik, m.stok_reserved,
-              m.stok_tersedia, m.status, m.cover, m.created_at
+              m.stok_tersedia, m.status, m.cover, m.is_active, m.created_at
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
        WHERE m.id = ? LIMIT 1`,
