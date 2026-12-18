@@ -78,6 +78,15 @@ export const updateProfile = async (req, res) => {
         });
       }
 
+      if (rawEmail.length > 100) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'email',
+          message: 'Email maksimal 100 karakter.',
+        });
+      }
+
       if (rawEmail !== String(existingUser.email || '').toLowerCase()) {
         const [duplicateRows] = await pool.query(
           'SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1',
@@ -119,6 +128,15 @@ export const updateProfile = async (req, res) => {
         });
       }
 
+      if (nextNama.length > 100) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'nama',
+          message: 'Nama lengkap maksimal 100 karakter.',
+        });
+      }
+
       if (!nextNoHp) {
         if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
         return res.status(400).json({
@@ -143,6 +161,15 @@ export const updateProfile = async (req, res) => {
           status: 'error',
           field: 'noHp',
           message: 'No. WhatsApp minimal 10 digit.',
+        });
+      }
+
+      if (nextNoHp.length > 15) {
+        if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
+        return res.status(400).json({
+          status: 'error',
+          field: 'noHp',
+          message: 'No. WhatsApp / HP maksimal 15 digit.',
         });
       }
 

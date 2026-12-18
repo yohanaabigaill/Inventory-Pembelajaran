@@ -27,6 +27,7 @@ import LocationOnOutlinedIcon from '@mui/icons-material/LocationOnOutlined';
 
 export default function Profile() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -55,6 +56,8 @@ export default function Profile() {
   const [profileAddress, setProfileAddress] = useState('');
   const [profileEmail, setProfileEmail] = useState(defaultEmail);
   const [profilePhoto, setProfilePhoto] = useState(null);
+  const [viewPhotoError, setViewPhotoError] = useState(false);
+  const [editPhotoError, setEditPhotoError] = useState(false);
 
   const avatarText = isSuperAdmin
     ? 'SA'
@@ -95,11 +98,13 @@ export default function Profile() {
         setProfilePhone(nextPhone);
         setProfileAddress(nextAddress);
         setProfilePhoto(nextPhoto);
+        setViewPhotoError(false);
 
         setEditName(nextName);
         setEditPhone(nextPhone);
         setEditAddress(nextAddress);
         setEditPhoto(nextPhoto);
+        setEditPhotoError(false);
         setEditPhotoFile(null);
         setRemovePhoto(false);
 
@@ -112,6 +117,8 @@ export default function Profile() {
       } catch (err) {
         if (!isMounted) return;
         showToast(err.message || 'Gagal memuat data profil.', 'error');
+      } finally {
+        if (isMounted) setIsLoadingProfile(false);
       }
     };
 
@@ -162,6 +169,7 @@ export default function Profile() {
 
   // Masuk ke mode edit
   const handleOpenEdit = () => {
+    if (isLoadingProfile) return;
     setEditPhoto(profilePhoto);
     setEditPhotoFile(null);
     setRemovePhoto(false);
@@ -205,6 +213,9 @@ export default function Profile() {
       allowedMimeTypes.includes(file.type);
 
     if (!isValidFormat) {
+      setEditPhotoFile(null);
+      setEditPhoto(profilePhoto);
+      setRemovePhoto(false);
       setErrors((prev) => ({
         ...prev,
         photo: 'Format file harus JPG, JPEG, atau PNG'
@@ -215,6 +226,9 @@ export default function Profile() {
     }
 
     if (file.size > 2 * 1024 * 1024) {
+      setEditPhotoFile(null);
+      setEditPhoto(profilePhoto);
+      setRemovePhoto(false);
       setErrors((prev) => ({
         ...prev,
         photo: 'Ukuran file maksimal 2MB'
@@ -233,6 +247,7 @@ export default function Profile() {
 
     setEditPhotoFile(file);
     setRemovePhoto(false);
+    setEditPhotoError(false);
 
     const reader = new FileReader();
     reader.onload = (event) => {
@@ -264,6 +279,8 @@ export default function Profile() {
         newErrors.email = 'Email wajib diisi';
       } else if (!emailRegex.test(normalizedEditEmail)) {
         newErrors.email = 'Format email tidak valid';
+      } else if (normalizedEditEmail.length > 100) {
+        newErrors.email = 'Email maksimal 100 karakter';
       }
     }
 
@@ -271,6 +288,8 @@ export default function Profile() {
     if (isSantri) {
       if (!editName.trim()) {
         newErrors.nama = 'Nama lengkap wajib diisi';
+      } else if (editName.trim().length > 100) {
+        newErrors.nama = 'Nama lengkap maksimal 100 karakter';
       }
       if (!editPhone.trim()) {
         newErrors.noHp = 'No. WhatsApp / HP wajib diisi';
@@ -278,6 +297,8 @@ export default function Profile() {
         newErrors.noHp = 'No. WhatsApp / HP harus diawali dengan 08';
       } else if (editPhone.trim().length < 10) {
         newErrors.noHp = 'No. WhatsApp/HP minimal 10 digit';
+      } else if (editPhone.trim().length > 15) {
+        newErrors.noHp = 'No. WhatsApp / HP maksimal 15 digit';
       }
       if (!editAddress.trim()) {
         newErrors.alamat = 'Alamat wajib diisi';
@@ -476,11 +497,12 @@ export default function Profile() {
               <div className="profile-view-card" style={styles.viewCard}>
                 {/* Foto Profil / Icon Inisial */}
                 <div style={styles.avatarViewWrapper}>
-                  {profilePhoto ? (
+                  {profilePhoto && !viewPhotoError ? (
                     <img
                       src={resolveProfilePhotoUrl(profilePhoto)}
                       alt={roleDisplay}
                       style={styles.avatarViewImg}
+                      onError={() => setViewPhotoError(true)}
                     />
                   ) : (
                     <div style={styles.avatarViewCircle}>
@@ -562,11 +584,16 @@ export default function Profile() {
                   <button
                     id="btn-edit-profile"
                     type="button"
+                    disabled={isLoadingProfile}
                     onClick={handleOpenEdit}
                     className="btn-primary-green"
-                    style={styles.btnPrimary}
+                    style={{
+                      ...styles.btnPrimary,
+                      opacity: isLoadingProfile ? 0.65 : 1,
+                      cursor: isLoadingProfile ? 'not-allowed' : 'pointer'
+                    }}
                   >
-                    Edit Profil
+                    {isLoadingProfile ? 'Memuat Profil...' : 'Edit Profil'}
                   </button>
                 </div>
               </div>
@@ -593,11 +620,12 @@ export default function Profile() {
                   {/* Ubah Foto Profil */}
                   <div style={styles.photoUploadSection}>
                     <div style={styles.photoAvatarWrapper}>
-                      {editPhoto ? (
+                      {editPhoto && !editPhotoError ? (
                         <img
                           src={resolveProfilePhotoUrl(editPhoto)}
                           alt="Pratinjau Foto"
                           style={styles.photoAvatarImg}
+                          onError={() => setEditPhotoError(true)}
                         />
                       ) : (
                         <div style={styles.avatarViewCircle}>
@@ -700,6 +728,7 @@ export default function Profile() {
                           <input
                             id="input-edit-email"
                             type="email"
+                            maxLength={100}
                             value={editEmail}
                             onChange={(e) => {
                               setEditEmail(e.target.value);
@@ -737,6 +766,7 @@ export default function Profile() {
                           <input
                             id="input-edit-nama"
                             type="text"
+                            maxLength={100}
                             value={editName}
                             onChange={(e) => {
                               setEditName(e.target.value);
@@ -771,11 +801,11 @@ export default function Profile() {
                             type="text"
                             inputMode="numeric"
                             pattern="[0-9]*"
-                            maxLength={13}
+                            maxLength={15}
                             value={editPhone}
                             onChange={(e) => {
                               const val = e.target.value.replace(/[^0-9]/g, '');
-                              if (val.length <= 13) {
+                              if (val.length <= 15) {
                                 setEditPhone(val);
                               }
                               if (errors.noHp) {

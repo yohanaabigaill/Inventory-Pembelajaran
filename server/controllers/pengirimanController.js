@@ -412,10 +412,20 @@ export const updateStatusPengiriman = async (req, res) => {
       });
     }
 
+    const isShippedStatus = rawNextStatus === 'Dikirim' || rawNextStatus === 'Selesai';
+    if (hasTanggalField && !requestedTanggalKirim && isShippedStatus) {
+      await connection.rollback();
+      removeUploadedFile(req.file);
+      return res.status(400).json({
+        status: 'error',
+        message: 'Tanggal pengiriman tidak boleh dikosongkan untuk status Dikirim atau Selesai.',
+      });
+    }
+
     const existingTanggalKirim = formatLocalIsoDate(pesanan.tanggal_kirim);
     const nextTanggalKirim = hasTanggalField
-      ? (requestedTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null))
-      : (existingTanggalKirim || (isShippingNow ? formatLocalIsoDate(new Date()) : null));
+      ? (requestedTanggalKirim || (isShippedStatus ? (existingTanggalKirim || formatLocalIsoDate(new Date())) : null))
+      : (existingTanggalKirim || (isShippedStatus ? formatLocalIsoDate(new Date()) : null));
 
     const nextBuktiSampai = req.file
       ? `/uploads/bukti-sampai/${req.file.filename}`

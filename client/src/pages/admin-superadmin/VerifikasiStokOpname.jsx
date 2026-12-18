@@ -626,6 +626,8 @@ export default function VerifikasiStokOpname() {
           statusPeriode: res.data.statusPeriode || 'Belum Diinput',
           catatanPenolakan: res.data.catatanPenolakan || '',
           tanggalVerifikasi: res.data.tanggalVerifikasi || null,
+          isExpired: Boolean(res.data.isExpired),
+          deadlineDate: res.data.deadlineDate || null,
           items: Array.isArray(res.data.items) ? res.data.items : []
         });
       }
@@ -1072,8 +1074,8 @@ export default function VerifikasiStokOpname() {
                           </td>
 
                           {/* JUDUL MODUL */}
-                          <td style={styles.td}>
-                            <div style={styles.moduleNameMain}>
+                          <td style={{ ...styles.td, maxWidth: '280px' }}>
+                            <div style={styles.moduleNameMain} title={item.nama}>
                               {item.nama}
                             </div>
                             {hasInputFisik && numericFisik < Number(item.stokReserved || 0) && (
@@ -1192,8 +1194,12 @@ export default function VerifikasiStokOpname() {
               <button
                 type="button"
                 className={`btn-kirim-responsive ${isCanVerify && isAllVerified ? 'btn-primary-green' : 'btn-kirim-pending'}`}
-                disabled={isPeriodFinalized || isFutureMonth || isSubmitting}
+                disabled={isPeriodFinalized || isFutureMonth || isPeriodExpired || isSubmitting}
                 onClick={() => {
+                  if (isPeriodExpired) {
+                    showToast('Batas waktu verifikasi stok opname untuk periode ini telah berakhir.', 'error');
+                    return;
+                  }
                   if (isNotSubmitted) {
                     showToast('Admin belum menginput atau mengajukan stok opname untuk periode ini.', 'error');
                     return;
@@ -1603,7 +1609,8 @@ const styles = {
     lineHeight: '1.4',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
-    textOverflow: 'ellipsis'
+    textOverflow: 'ellipsis',
+    maxWidth: '260px'
   },
   jenisTextPlainBold: {
     fontSize: '14px',

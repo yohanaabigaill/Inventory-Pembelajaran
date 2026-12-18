@@ -54,6 +54,36 @@ const getPreviousPeriode = (periode) => {
   return `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
 };
 
+// Pada tanggal 1–3, tahan pengajuan/verifikasi opname bulan berjalan jika opname bulan kemarin belum Disetujui
+const getPreviousPeriodeBlockReason = async (executor, periode) => {
+  const currentPeriode = getCurrentPeriode();
+  const todayDay = new Date().getDate();
+  if (periode !== currentPeriode || todayDay > 3) {
+    return null;
+  }
+
+  const prevPeriode = getPreviousPeriode(currentPeriode);
+  const [modulMinRows] = await executor.query(
+    'SELECT MIN(created_at) AS first_modul_at FROM modul'
+  );
+  const firstModulDate = formatLocalDateOnly(modulMinRows[0]?.first_modul_at);
+  const currentMonthStart = `${currentPeriode}-01`;
+
+  if (!firstModulDate || firstModulDate >= currentMonthStart) {
+    return null;
+  }
+
+  const [prevRows] = await executor.query(
+    'SELECT status_periode FROM stok_opname WHERE periode = ? LIMIT 1',
+    [prevPeriode]
+  );
+  const prevStatus = prevRows[0]?.status_periode || 'Belum Diinput';
+  if (prevStatus !== 'Disetujui') {
+    return `Selesaikan dan setujui stok opname periode ${prevPeriode} terlebih dahulu (status saat ini: ${prevStatus}) sebelum memproses stok opname periode ${periode}.`;
+  }
+  return null;
+};
+
 // Ubah tanggal verifikasi ke format untuk tampilan
 const formatVerificationDate = (value) => {
   if (!value) return null;
@@ -83,8 +113,8 @@ const buildInputMap = (rawItems) => {
 
     if (!isBlank) {
       const numeric = Number(rawFisik);
-      if (!Number.isInteger(numeric) || numeric < 0) {
-        return { error: 'Input stok fisik harus berupa angka bulat minimal 0.' };
+      if (!Number.isInteger(numeric) || numeric < 0 || numeric > 2147483647) {
+        return { error: 'Input stok fisik harus berupa bilangan bulat 0 hingga 2.147.483.647.' };
       }
       inputMap.set(modulId, {
         inputFisik: numeric,
@@ -117,6 +147,7 @@ const loadPeriodData = async (executor, periode) => {
       `SELECT m.id AS modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis, m.stok_fisik, m.stok_reserved
        FROM modul m
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
+       WHERE m.is_active = 1
        ORDER BY m.id ASC`
     );
 
@@ -162,7 +193,7 @@ const loadPeriodData = async (executor, periode) => {
     );
     itemRows = rows;
   } else {
-    // Saat Draf/Ditolak, ikutkan juga modul baru dari Data Modul
+    // Saat Draf/Ditolak, ikutkan modul aktif baru dari Data Modul
     const [rows] = await executor.query(
       `SELECT m.id AS modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               COALESCE(d.stok_sistem, m.stok_fisik) AS stok_sistem,
@@ -174,6 +205,7 @@ const loadPeriodData = async (executor, periode) => {
        INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
        LEFT JOIN detail_stok_opname d
          ON d.modul_id = m.id AND d.stok_opname_id = ?
+       WHERE m.is_active = 1 OR d.id IS NOT NULL
        ORDER BY m.id ASC`,
       [header.id]
     );
@@ -270,7 +302,7 @@ const processStokOpnameSave = async (req, res, mode) => {
     await connection.beginTransaction();
 
     const [modulRows] = await connection.query(
-      'SELECT id, stok_fisik FROM modul ORDER BY id ASC FOR UPDATE'
+      'SELECT id, stok_fisik FROM modul WHERE is_active = 1 ORDER BY id ASC FOR UPDATE'
     );
     if (modulRows.length === 0) {
       await connection.rollback();
@@ -289,6 +321,15 @@ const processStokOpnameSave = async (req, res, mode) => {
       return res.status(409).json({
         status: 'error',
         message: `Stok opname periode ${periode} tidak dapat diubah karena periode lebih baru (${newerApprovedRows[0].periode}) sudah disetujui.`,
+      });
+    }
+
+    const prevBlockMessage = await getPreviousPeriodeBlockReason(connection, periode);
+    if (prevBlockMessage) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: prevBlockMessage,
       });
     }
 
@@ -397,9 +438,11 @@ const processStokOpnameSave = async (req, res, mode) => {
       const nextItemStatus =
         mode === 'submit'
           ? 'Menunggu Verifikasi'
-          : hasInput
-            ? 'Draf'
-            : 'Belum Diinput';
+          : existingDetail?.status_item === 'Ditolak'
+            ? 'Ditolak'
+            : hasInput
+              ? 'Draf'
+              : 'Belum Diinput';
       const stokSistem = existingDetail ? Number(existingDetail.stok_sistem) : Number(m.stok_fisik ?? 0);
 
       if (existingDetail) {
@@ -531,6 +574,15 @@ export const verifyStokOpname = async (req, res) => {
       return res.status(409).json({
         status: 'error',
         message: `Verifikasi periode ${periode} ditolak karena periode yang lebih baru (${newerApprovedRows[0].periode}) sudah berstatus Disetujui.`,
+      });
+    }
+
+    const prevBlockMessage = await getPreviousPeriodeBlockReason(connection, periode);
+    if (prevBlockMessage) {
+      await connection.rollback();
+      return res.status(409).json({
+        status: 'error',
+        message: prevBlockMessage,
       });
     }
 

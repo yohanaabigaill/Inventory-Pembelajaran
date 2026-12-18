@@ -286,25 +286,6 @@ export default function Login() {
                   ),
                 },
               }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      size="small"
-                      onClick={() => setShowPassword(!showPassword)}
-                      edge="end"
-                      aria-label={showPassword ? "Sembunyikan password" : "Lihat password"}
-                      sx={{ color: "#4b5563" }}
-                    >
-                      {showPassword ? (
-                        <VisibilityOffOutlinedIcon sx={{ fontSize: 20 }} />
-                      ) : (
-                        <VisibilityOutlinedIcon sx={{ fontSize: 20 }} />
-                      )}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
               sx={{
                 mb: errors.password ? 0.6 : 1.5,
                 "& .MuiOutlinedInput-root": {

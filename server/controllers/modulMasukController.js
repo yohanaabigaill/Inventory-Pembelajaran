@@ -2,6 +2,8 @@ import pool from '../config/database.js';
 import { computeModulStatus } from './modulController.js';
 import { getShippingLockStatus } from './stokOpnameController.js';
 
+const MAX_INT_VALUE = 2147483647;
+
 const parsePositiveId = (rawId) => {
   const id = Number(rawId);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -80,12 +82,12 @@ const validateModulMasukPayload = (body = {}) => {
     }
 
     const jumlahMasuk = Number(rawJumlah);
-    if (!Number.isInteger(jumlahMasuk) || jumlahMasuk < 1) {
+    if (!Number.isInteger(jumlahMasuk) || jumlahMasuk < 1 || jumlahMasuk > MAX_INT_VALUE) {
       return {
         field: 'items',
         index: i,
         itemField: 'jumlahDiterima',
-        message: 'Jumlah diterima harus berupa angka minimal 1',
+        message: 'Jumlah diterima harus berupa bilangan bulat antara 1 hingga 2.147.483.647.',
       };
     }
 
@@ -269,7 +271,7 @@ export const createModulMasuk = async (req, res) => {
     }
 
     const [modulRows] = await connection.query(
-      'SELECT id, judul_modul, stok_fisik, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+      'SELECT id, judul_modul, stok_fisik, stok_reserved, is_active FROM modul WHERE id IN (?) FOR UPDATE',
       [modulIds]
     );
 
@@ -281,6 +283,30 @@ export const createModulMasuk = async (req, res) => {
         status: 'error',
         field: 'items',
         message: `Modul dengan ID ${missingItem.modulId} tidak ditemukan.`,
+      });
+    }
+
+    const inactiveItem = items.find((it) => Number(modulMap.get(it.modulId)?.is_active ?? 1) === 0);
+    if (inactiveItem) {
+      const inactiveModul = modulMap.get(inactiveItem.modulId);
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        field: 'items',
+        message: `Modul "${inactiveModul.judul_modul}" sedang nonaktif dan tidak dapat diinput pada Modul Masuk.`,
+      });
+    }
+
+    const overflowItem = items.find(
+      (it) => Number(modulMap.get(it.modulId)?.stok_fisik || 0) + it.jumlahMasuk > MAX_INT_VALUE
+    );
+    if (overflowItem) {
+      const overflowModul = modulMap.get(overflowItem.modulId);
+      await connection.rollback();
+      return res.status(400).json({
+        status: 'error',
+        field: 'items',
+        message: `Total stok fisik modul "${overflowModul.judul_modul}" melebihi batas maksimal (${MAX_INT_VALUE}).`,
       });
     }
 

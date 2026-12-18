@@ -75,7 +75,8 @@ const buildBannerTitle = (type) => {
 
 const buildBannerSubtitle = (type, startDate, endDate, singleDate) => {
   if (type === 'stok_balance') {
-    return singleDate ? `Per Tanggal ${formatTanggalIndo(singleDate)}` : 'Semua Tanggal';
+    const effectiveDate = singleDate || formatLocalIsoDate(new Date());
+    return `Per Tanggal ${formatTanggalIndo(effectiveDate)}`;
   }
   if (!startDate && !endDate) return 'Semua Periode';
   if (startDate && !endDate) return `Mulai ${formatTanggalIndo(startDate)}`;
@@ -100,6 +101,7 @@ const fetchAllStockMutations = async () => {
   // Modul masuk dari supplier (dipakai di Stok Card & Laporan Modul Masuk)
   const [masukRows] = await pool.query(
     `SELECT dmm.modul_id,
+            mm.id AS detail_id,
             DATE_FORMAT(mm.tanggal_masuk, '%Y-%m-%d') AS tanggal,
             mm.created_at AS sort_time,
             'MASUK' AS tipe,
@@ -113,8 +115,9 @@ const fetchAllStockMutations = async () => {
   // Modul keluar: pesanan berstatus Dikirim/Selesai
   const [keluarRows] = await pool.query(
     `SELECT dp.modul_id,
+            dp.id AS detail_id,
             DATE_FORMAT(COALESCE(p.tanggal_kirim, p.created_at), '%Y-%m-%d') AS tanggal,
-            COALESCE(p.tanggal_kirim, p.created_at) AS sort_time,
+            p.created_at AS sort_time,
             'KELUAR' AS tipe,
             CONCAT('Pesanan ', p.nama_penerima) AS keterangan,
             0 AS qty_masuk,
@@ -128,6 +131,7 @@ const fetchAllStockMutations = async () => {
   // Penyesuaian stok opname yang sudah disetujui (tanggal dicatat pada akhir bulan periode opname)
   const [opnameRows] = await pool.query(
     `SELECT dso.modul_id,
+            dso.id AS detail_id,
             DATE_FORMAT(
               COALESCE(
                 LAST_DAY(STR_TO_DATE(CONCAT(so.periode, '-01'), '%Y-%m-%d')),
@@ -156,7 +160,9 @@ const fetchAllStockMutations = async () => {
     if (a.tanggal !== b.tanggal) return a.tanggal > b.tanggal ? 1 : -1;
     const orderDiff = (TYPE_ORDER[a.tipe] || 9) - (TYPE_ORDER[b.tipe] || 9);
     if (orderDiff !== 0) return orderDiff;
-    return new Date(a.sort_time).getTime() - new Date(b.sort_time).getTime();
+    const timeDiff = new Date(a.sort_time).getTime() - new Date(b.sort_time).getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return Number(a.detail_id || 0) - Number(b.detail_id || 0);
   });
 };
 
@@ -203,7 +209,7 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
         const netFromStart = allMut
           .filter((t) => !startDate || t.tanggal >= startDate)
           .reduce((sum, t) => sum + Number(t.qty_masuk || 0) - Number(t.qty_keluar || 0), 0);
-        const stokAwal = Math.max(0, currentFisik - netFromStart);
+        const stokAwal = currentFisik - netFromStart;
 
         const periodMut = allMut.filter(
           (t) => (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate)
@@ -260,7 +266,7 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
       .map((m) => {
         const currentFisik = Number(m.stok_fisik ?? 0);
         const netAfter = netAfterByModul.get(m.id) || 0;
-        const stokAkhir = Math.max(0, currentFisik - netAfter);
+        const stokAkhir = currentFisik - netAfter;
         if (!isModulActive(m) && stokAkhir === 0) {
           return null;
         }
@@ -290,7 +296,7 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
            FROM pesanan p
            WHERE p.status_pengiriman IN ('Dikirim', 'Selesai')
              AND p.status_pembayaran NOT IN ('Dibatalkan', 'Ditolak', 'Kedaluwarsa')
-           ORDER BY COALESCE(p.tanggal_kirim, p.created_at) DESC, p.id DESC`
+           ORDER BY COALESCE(DATE(p.tanggal_kirim), DATE(p.created_at)) DESC, p.created_at DESC, p.id DESC`
         : `SELECT p.*
            FROM pesanan p
            WHERE (
