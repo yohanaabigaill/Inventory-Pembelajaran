@@ -462,6 +462,9 @@ export default function DataModul() {
       if (num < 1000) {
         return 'Nominal rupiah tidak valid';
       }
+      if (num > 2147483647) {
+        return `${label} maksimal Rp 2.147.483.647`;
+      }
       return '';
     };
 
@@ -472,10 +475,11 @@ export default function DataModul() {
     if (hargaErr) errors.hargaJual = hargaErr;
 
     if (!editingModul) {
+      const stokNum = Number(formData.stok);
       if (formData.stok === '' || formData.stok === null || formData.stok === undefined) {
         errors.stok = 'Stok modul wajib diisi';
-      } else if (Number(formData.stok) < 0) {
-        errors.stok = 'Stok modul minimal 0';
+      } else if (!Number.isInteger(stokNum) || stokNum < 0 || stokNum > 2147483647) {
+        errors.stok = 'Stok modul harus berupa bilangan bulat 0–2.147.483.647';
       }
     }
     if (!formData.cover && !formData.coverFile) {

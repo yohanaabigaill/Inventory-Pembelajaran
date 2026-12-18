@@ -4,6 +4,7 @@ import { ensurePesananSchema, expireOverdueOrders } from './pesananController.js
 
 const MAX_JUDUL_LENGTH = 150;
 const MIN_PRICE_RUPIAH = 1000;
+const MAX_INT_VALUE = 2147483647;
 const STOK_MENIPIS_THRESHOLD = 5;
 
 let modulActiveColumnChecked = false;
@@ -93,16 +94,16 @@ const validateModulPayload = (body = {}, { requireStok = true } = {}) => {
   if (rawHpp === undefined || rawHpp === null || String(rawHpp).trim() === '') {
     return { field: 'hpp', message: 'HPP wajib diisi' };
   }
-  if (!Number.isInteger(hpp) || hpp < MIN_PRICE_RUPIAH) {
-    return { field: 'hpp', message: 'Nominal rupiah tidak valid' };
+  if (!Number.isInteger(hpp) || hpp < MIN_PRICE_RUPIAH || hpp > MAX_INT_VALUE) {
+    return { field: 'hpp', message: 'Nominal rupiah tidak valid atau melebihi batas maksimal (2.147.483.647).' };
   }
 
   const hargaJual = Number(rawHargaJual);
   if (rawHargaJual === undefined || rawHargaJual === null || String(rawHargaJual).trim() === '') {
     return { field: 'hargaJual', message: 'Harga jual wajib diisi' };
   }
-  if (!Number.isInteger(hargaJual) || hargaJual < MIN_PRICE_RUPIAH) {
-    return { field: 'hargaJual', message: 'Nominal rupiah tidak valid' };
+  if (!Number.isInteger(hargaJual) || hargaJual < MIN_PRICE_RUPIAH || hargaJual > MAX_INT_VALUE) {
+    return { field: 'hargaJual', message: 'Nominal rupiah tidak valid atau melebihi batas maksimal (2.147.483.647).' };
   }
 
   let stokFisik = 0;
@@ -111,8 +112,8 @@ const validateModulPayload = (body = {}, { requireStok = true } = {}) => {
     if (rawStok === undefined || rawStok === null || String(rawStok).trim() === '') {
       return { field: 'stok', message: 'Stok modul wajib diisi' };
     }
-    if (!Number.isInteger(stokFisik) || stokFisik < 0) {
-      return { field: 'stok', message: 'Stok modul harus berupa angka minimal 0' };
+    if (!Number.isInteger(stokFisik) || stokFisik < 0 || stokFisik > MAX_INT_VALUE) {
+      return { field: 'stok', message: 'Stok modul harus berupa bilangan bulat antara 0 hingga 2.147.483.647.' };
     }
   }
 

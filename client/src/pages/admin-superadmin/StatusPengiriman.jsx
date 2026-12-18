@@ -1031,11 +1031,32 @@ function DetailPengirimanModal({
 }) {
   const [proofFile, setProofFile] = useState(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState(null);
+  const [proofError, setProofError] = useState('');
   const proofInputRef = useRef(null);
+
+  const handleSelectProofFile = (file) => {
+    if (!file) return;
+    const validTypes = ['image/jpeg', 'image/jpg', 'image/png'];
+    const lowerName = String(file.name || '').toLowerCase();
+    const hasValidExt = lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerName.endsWith('.png');
+    if (!validTypes.includes(file.type) && !hasValidExt) {
+      setProofError('Format foto harus JPG atau PNG.');
+      setProofFile(null);
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setProofError('Ukuran foto maksimal 5 MB.');
+      setProofFile(null);
+      return;
+    }
+    setProofError('');
+    setProofFile(file);
+  };
 
   useEffect(() => {
     setProofFile(null);
     setProofPreviewUrl(null);
+    setProofError('');
   }, [selectedDetail.id]);
 
   useEffect(() => {
@@ -1362,7 +1383,7 @@ function DetailPengirimanModal({
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       const file = e.target.files?.[0] || null;
-                      setProofFile(file);
+                      handleSelectProofFile(file);
                       e.target.value = '';
                     }}
                   />
@@ -1381,7 +1402,7 @@ function DetailPengirimanModal({
                       onDrop={(e) => {
                         e.preventDefault();
                         const file = e.dataTransfer?.files?.[0] || null;
-                        if (file) setProofFile(file);
+                        handleSelectProofFile(file);
                       }}
                       style={{
                         border: '1.5px dashed #cbd5e1',
@@ -1445,6 +1466,11 @@ function DetailPengirimanModal({
                       </span>
                     </div>
                   )}
+                  {proofError && (
+                    <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '600', color: '#dc2626' }}>
+                      {proofError}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1470,22 +1496,24 @@ function DetailPengirimanModal({
             className="btn-secondary-outline"
             style={styles.btnModalClose}
           >
-            Batal
+            {originalStatus === 'Selesai' ? 'Tutup' : 'Batal'}
           </button>
 
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={() => onSave(selectedDetail, canAdminUploadProof ? proofFile : null)}
-            className="btn-primary-green"
-            style={{
-              ...styles.btnModalSave,
-              opacity: isSaving ? 0.65 : 1,
-              cursor: isSaving ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {isSaving ? 'Menyimpan...' : 'Simpan'}
-          </button>
+          {originalStatus !== 'Selesai' && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => onSave(selectedDetail, canAdminUploadProof ? proofFile : null)}
+              className="btn-primary-green"
+              style={{
+                ...styles.btnModalSave,
+                opacity: isSaving ? 0.65 : 1,
+                cursor: isSaving ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {isSaving ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -1516,6 +1544,17 @@ export default function StatusPengiriman() {
     statusPeriode: null,
     message: ''
   });
+
+  const refreshPengirimanData = async () => {
+    const [pengirimanRes, lockRes] = await Promise.all([
+      apiRequest('/api/pengiriman'),
+      apiRequest('/api/stok-opname/shipping-lock').catch(() => null),
+    ]);
+    setPengirimanList(Array.isArray(pengirimanRes?.data) ? pengirimanRes.data : []);
+    if (lockRes?.data) {
+      setShippingLock(lockRes.data);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -1645,12 +1684,14 @@ export default function StatusPengiriman() {
         body: requestBody,
       });
 
-      const savedOrder = res?.data;
-      if (savedOrder) {
-        setPengirimanList((prevList) =>
-          prevList.map((item) => (item.id === updatedDetail.id ? savedOrder : item))
-        );
-      }
+      await refreshPengirimanData().catch(() => {
+        const savedOrder = res?.data;
+        if (savedOrder) {
+          setPengirimanList((prevList) =>
+            prevList.map((item) => (item.id === updatedDetail.id ? savedOrder : item))
+          );
+        }
+      });
       showToast(res?.message || 'Status pengiriman berhasil diperbarui!', 'success');
       setSelectedDetail(null);
     } catch (err) {
@@ -1817,6 +1858,11 @@ export default function StatusPengiriman() {
                     >
                       <CloseOutlinedIcon sx={{ fontSize: 16 }} />
                     </button>
+                  )}
+                  {proofError && (
+                    <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '600', color: '#dc2626' }}>
+                      {proofError}
+                    </div>
                   )}
                 </div>
               </div>

@@ -1024,8 +1024,9 @@ export default function LaporanStok() {
   }, [selectedReport]);
 
   const reportBannerSubtitle = useMemo(() => {
-    return formatPeriodeBanner(isSingleDateReport ? singleDate : startDate, endDate, isSingleDateReport);
-  }, [startDate, endDate, singleDate, isSingleDateReport]);
+    const effectiveSingleDate = singleDate || initialDates.today;
+    return formatPeriodeBanner(isSingleDateReport ? effectiveSingleDate : startDate, endDate, isSingleDateReport);
+  }, [startDate, endDate, singleDate, isSingleDateReport, initialDates.today]);
 
   // Max width untuk tabel di web
   const reportMaxWidth = useMemo(() => {
@@ -1044,6 +1045,13 @@ export default function LaporanStok() {
   useEffect(() => {
     let isMounted = true;
     const fetchLaporan = async () => {
+      if (!isSingleDateReport && startDate && endDate && startDate > endDate) {
+        setIsLoading(false);
+        setReportState({ type: selectedReport, rows: [] });
+        setErrorMessage('Tanggal awal tidak boleh lebih besar dari tanggal akhir.');
+        return;
+      }
+
       setIsLoading(true);
       setErrorMessage('');
       setReportState({ type: selectedReport, rows: [] });
@@ -1087,7 +1095,7 @@ export default function LaporanStok() {
   const modulDropdownOptions = useMemo(() => {
     const list = [{ value: 'ALL', label: 'Semua Modul' }];
     modulList.forEach((m) => {
-      list.push({ value: m.nama, label: m.nama });
+      list.push({ value: String(m.id), label: m.nama });
     });
     return list;
   }, [modulList]);
@@ -1124,6 +1132,10 @@ export default function LaporanStok() {
   // Unduh file Excel (.xlsx)
   const handleExportExcel = async () => {
     if (isExporting) return;
+    if (!isSingleDateReport && startDate && endDate && startDate > endDate) {
+      setErrorMessage('Tanggal awal tidak boleh lebih besar dari tanggal akhir.');
+      return;
+    }
     setIsExporting(true);
     setErrorMessage('');
     try {
@@ -1334,7 +1346,11 @@ export default function LaporanStok() {
             </div>
 
             <div style={styles.tableResponsive} className="laporan-table-responsive">
-              {/* 1. Stok Card */}
+              {isLoading ? (
+                <div style={styles.emptyState}>Memuat data laporan...</div>
+              ) : (
+                <>
+                  {/* 1. Stok Card */}
               {selectedReport === 'stok_card' && (
                 <div className="laporan-table-content" style={{ padding: '0 20px 20px 20px' }}>
                   {stokCardData.length === 0 ? (
@@ -1657,6 +1673,8 @@ export default function LaporanStok() {
                     </>
                   )}
                 </div>
+              )}
+                </>
               )}
             </div>
           </div>

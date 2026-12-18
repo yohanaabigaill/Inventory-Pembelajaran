@@ -171,6 +171,7 @@ export default function KatalogModul() {
   const [isLoading, setIsLoading] = useState(true);
   const [moduls, setModuls] = useState([]);
   const [jenisList, setJenisList] = useState([]);
+  const [brokenCovers, setBrokenCovers] = useState({});
 
   // Cart State
   const [cartItems, setCartItems] = useState([]);
@@ -408,8 +409,13 @@ export default function KatalogModul() {
                 >
                   {/* Gambar Cover Modul */}
                   <div style={styles.coverWrapper}>
-                    {item.cover ? (
-                      <img src={item.cover} alt={item.nama} style={styles.coverImage} />
+                    {item.cover && !brokenCovers[item.id] ? (
+                      <img
+                        src={item.cover}
+                        alt={item.nama}
+                        style={styles.coverImage}
+                        onError={() => setBrokenCovers((prev) => ({ ...prev, [item.id]: true }))}
+                      />
                     ) : (
                       <div style={{ color: '#64748b', fontSize: '12px', fontWeight: '600' }}>
                         Belum ada foto

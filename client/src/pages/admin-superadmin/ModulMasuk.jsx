@@ -294,7 +294,7 @@ export default function ModulMasuk() {
       setIsLoadingMaster(true);
       try {
         const [modulRes, jenisRes, lockRes] = await Promise.all([
-          apiRequest('/api/modul'),
+          apiRequest('/api/modul?active=true'),
           apiRequest('/api/jenis-modul'),
           apiRequest('/api/stok-opname/shipping-lock').catch(() => null),
         ]);
@@ -477,7 +477,10 @@ export default function ModulMasuk() {
         r.jumlahDiterima = 'Jumlah diterima wajib diisi';
         hasRowErr = true;
       } else if (!Number.isInteger(parsedJumlah) || parsedJumlah <= 0) {
-        r.jumlahDiterima = 'Jumlah minimal 1';
+        r.jumlahDiterima = 'Jumlah minimal 1 dan berupa bilangan bulat';
+        hasRowErr = true;
+      } else if (parsedJumlah > 2147483647) {
+        r.jumlahDiterima = 'Jumlah maksimal 2.147.483.647';
         hasRowErr = true;
       }
       if (Object.keys(r).length > 0) {

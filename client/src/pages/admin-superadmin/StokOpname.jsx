@@ -512,7 +512,7 @@ export default function StokOpname() {
   const handleFisikChange = (id, val) => {
     if (isFutureMonth || isPeriodDisetujui || isPeriodMenunggu || isPeriodExpired) return;
     const numericVal = val === '' ? '' : parseInt(val, 10);
-    if (numericVal !== '' && isNaN(numericVal)) return;
+    if (numericVal !== '' && (isNaN(numericVal) || numericVal < 0 || numericVal > 2147483647)) return;
 
     setCurrentPeriodData((prev) => ({
       ...prev,
@@ -1002,7 +1002,7 @@ export default function StokOpname() {
                             {(() => {
                               const isLocked = item.isLocked || item.status === 'Disetujui' || isPeriodDisetujui;
                               const isWaiting = item.status === 'Menunggu Verifikasi' || isPeriodMenunggu;
-                              const isItemDisabled = isLocked || isWaiting || isFutureMonth;
+                              const isItemDisabled = isLocked || isWaiting || isFutureMonth || isPeriodExpired;
 
                               return (
                                 <input
@@ -1037,8 +1037,8 @@ export default function StokOpname() {
                           </td>
 
                           {/* JUDUL MODUL */}
-                          <td style={{ ...styles.td, paddingLeft: '16px' }}>
-                            <div style={styles.moduleNameMain} className="stok-opname-module-name">{item.nama}</div>
+                          <td style={{ ...styles.td, paddingLeft: '16px', maxWidth: '280px' }}>
+                            <div style={styles.moduleNameMain} className="stok-opname-module-name" title={item.nama}>{item.nama}</div>
                             {isInputted && numericFisik < Number(item.stokReserved || 0) && (
                               <div style={{ fontSize: '11.5px', color: '#b45309', fontWeight: '600', marginTop: '3px', whiteSpace: 'normal', lineHeight: '1.35' }}>
                                 Stok fisik ({numericFisik}) lebih kecil dari stok dipesan ({item.stokReserved}).
@@ -1063,7 +1063,7 @@ export default function StokOpname() {
                               const isWaiting = item.status === 'Menunggu Verifikasi' || isPeriodMenunggu;
                               const hasSelisih = isInputted && !isMatch;
                               const isRejectedWithSelisih = (item.status === 'Ditolak' || isPeriodDitolak) && hasSelisih && !isLocked;
-                              const isDisabled = isLocked || isWaiting || isFutureMonth;
+                              const isDisabled = isLocked || isWaiting || isFutureMonth || isPeriodExpired;
 
                               return (
                                 <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
@@ -1399,7 +1399,10 @@ const styles = {
     color: '#1a3e2b',
     fontSize: '13.5px',
     lineHeight: '1.4',
-    whiteSpace: 'nowrap'
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    maxWidth: '260px'
   },
   jenisTextPlainBold: {
     fontSize: '14px',
