@@ -27,6 +27,15 @@ export default function ForgotPassword() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const handleBackToEmailStep = () => {
+    setStep(1);
+    setOtp(["", "", "", "", "", ""]);
+    setNewPassword("");
+    setConfirmPassword("");
+    setErrorMessage("");
+    setEmailError("");
+  };
+
   const canResend = timer === 0;
 
   useEffect(() => {
@@ -78,6 +87,7 @@ export default function ForgotPassword() {
     const newOtp = [...otp];
     newOtp[index] = char;
     setOtp(newOtp);
+    if (errorMessage) setErrorMessage("");
 
     if (char && index < 5) {
       const nextInput = document.getElementById(`otp-input-${index + 1}`);
@@ -453,7 +463,7 @@ export default function ForgotPassword() {
                   {isSubmitting ? "Memverifikasi..." : "Verifikasi OTP"}
                 </Button>
 
-                <Box sx={{ mt: 2.5, textAlign: "center" }}>
+                <Box sx={{ mt: 2.5, textAlign: "center", display: "flex", flexDirection: "column", gap: 0.75 }}>
                   <Typography sx={{ color: "#4b5563", fontSize: "0.85rem" }}>
                     Tidak menerima kode?{" "}
                     {canResend ? (
@@ -472,6 +482,17 @@ export default function ForgotPassword() {
                       </span>
                     )}
                   </Typography>
+                  <Box>
+                    <Link
+                      component="button"
+                      type="button"
+                      onClick={handleBackToEmailStep}
+                      underline="hover"
+                      sx={{ color: "#4b5563", fontWeight: 600, border: "none", bgcolor: "transparent", cursor: "pointer", fontFamily: "'Poppins', sans-serif", fontSize: "0.83rem" }}
+                    >
+                      Ubah Email
+                    </Link>
+                  </Box>
                 </Box>
               </Box>
             </>
@@ -501,7 +522,10 @@ export default function ForgotPassword() {
                   size="small"
                   type={showPassword ? "text" : "password"}
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (errorMessage) setErrorMessage("");
+                  }}
                   placeholder="Minimal 8 karakter"
                   slotProps={{
                     input: {
@@ -571,7 +595,10 @@ export default function ForgotPassword() {
                   size="small"
                   type={showConfirmPassword ? "text" : "password"}
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (errorMessage) setErrorMessage("");
+                  }}
                   placeholder="Ulangi kata sandi baru"
                   slotProps={{
                     input: {
@@ -665,6 +692,17 @@ export default function ForgotPassword() {
                 >
                   {isSubmitting ? "Menyimpan..." : "Simpan Kata Sandi Baru"}
                 </Button>
+                <Box sx={{ mt: 2, textAlign: "center" }}>
+                  <Link
+                    component="button"
+                    type="button"
+                    onClick={handleBackToEmailStep}
+                    underline="hover"
+                    sx={{ color: "#4b5563", fontWeight: 600, border: "none", bgcolor: "transparent", cursor: "pointer", fontFamily: "'Poppins', sans-serif", fontSize: "0.83rem" }}
+                  >
+                    Kembali / Minta OTP Baru
+                  </Link>
+                </Box>
               </Box>
             </>
           )}

@@ -1,5 +1,6 @@
 const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const SESSION_EXPIRED_KEY = 'auth_session_expired';
+export const SESSION_EXPIRED_EVENT = 'auth:session-expired';
 
 const AUTH_STORAGE_KEYS = [
   'auth_token',
@@ -153,6 +154,9 @@ export async function apiRequest(path, options = {}) {
     if (response.status === 401 && token && !path.startsWith('/api/auth/login')) {
       markSessionExpired();
       clearAuthSession();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      }
     }
     const err = new Error(data?.message || 'Terjadi kesalahan pada permintaan ke server.');
     err.status = response.status;
@@ -172,9 +176,11 @@ export async function apiRequest(path, options = {}) {
 
 export async function addOrderItemsToKeranjang(items = []) {
   const addedIds = [];
+  const failedItems = [];
   for (const item of items) {
     const modulId = Number(item?.modul_id ?? item?.id);
     const jumlah = Math.max(1, Number(item?.qty ?? item?.jumlah ?? 1));
+    const nama = item?.nama || item?.judul_modul || `Modul #${modulId}`;
     if (!Number.isInteger(modulId) || modulId <= 0) continue;
     try {
       await apiRequest('/api/keranjang', {
@@ -182,9 +188,13 @@ export async function addOrderItemsToKeranjang(items = []) {
         body: JSON.stringify({ modul_id: modulId, jumlah }),
       });
       addedIds.push(modulId);
-    } catch {
-      // Lewati item yang gagal ditambahkan agar item lain tetap diproses
+    } catch (err) {
+      failedItems.push({
+        modulId,
+        nama,
+        message: err?.message || 'Gagal menambahkan modul ke keranjang.',
+      });
     }
   }
-  return addedIds;
+  return { addedIds, failedItems };
 }

@@ -222,6 +222,7 @@ export default function PesananSaya() {
   const [fetchError, setFetchError] = useState('');
   const [cancellingOrder, setCancellingOrder] = useState(null);
   const [isCancellingSubmit, setIsCancellingSubmit] = useState(false);
+  const [reorderingOrderId, setReorderingOrderId] = useState(null);
   const [failedCovers, setFailedCovers] = useState({});
 
   // Toast
@@ -518,12 +519,29 @@ export default function PesananSaya() {
 
   // Pesan lagi
   const handlePesanLagi = async (order) => {
+    if (reorderingOrderId) return;
     if (!order?.items?.length) {
       navigate('/keranjang');
       return;
     }
-    const addedIds = await addOrderItemsToKeranjang(order.items);
-    navigate('/keranjang', { state: { precheckedIds: addedIds } });
+    setReorderingOrderId(order.id);
+    try {
+      const { addedIds, failedItems } = await addOrderItemsToKeranjang(order.items);
+      if (addedIds.length === 0) {
+        showToast(
+          failedItems[0]?.message || 'Semua modul pada pesanan ini sedang nonaktif atau stoknya habis.',
+          'error'
+        );
+        return;
+      }
+      const warningToast =
+        failedItems.length > 0
+          ? `Sebagian modul tidak dapat ditambahkan: ${failedItems.map((f) => `${f.nama} (${f.message})`).join(', ')}`
+          : '';
+      navigate('/keranjang', { state: { precheckedIds: addedIds, warningToast } });
+    } finally {
+      setReorderingOrderId(null);
+    }
   };
 
   return (
@@ -832,14 +850,19 @@ export default function PesananSaya() {
                         {order.status === 'Selesai' && (
                           <button
                             type="button"
+                            disabled={reorderingOrderId === order.id}
                             onClick={(e) => {
                               e.stopPropagation();
                               handlePesanLagi(order);
                             }}
                             className="pesanan-btn-action btn-primary-green"
-                            style={styles.btnPesanLagi}
+                            style={{
+                              ...styles.btnPesanLagi,
+                              opacity: reorderingOrderId === order.id ? 0.65 : 1,
+                              cursor: reorderingOrderId === order.id ? 'not-allowed' : 'pointer',
+                            }}
                           >
-                            <span>Pesan Lagi</span>
+                            <span>{reorderingOrderId === order.id ? 'Memproses...' : 'Pesan Lagi'}</span>
                           </button>
                         )}
                       </div>

@@ -270,7 +270,7 @@ const processStokOpnameSave = async (req, res, mode) => {
     await connection.beginTransaction();
 
     const [modulRows] = await connection.query(
-      'SELECT id, stok_fisik FROM modul ORDER BY id ASC'
+      'SELECT id, stok_fisik FROM modul ORDER BY id ASC FOR UPDATE'
     );
     if (modulRows.length === 0) {
       await connection.rollback();
@@ -281,7 +281,7 @@ const processStokOpnameSave = async (req, res, mode) => {
     }
 
     const [newerApprovedRows] = await connection.query(
-      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1",
+      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1 FOR UPDATE",
       [periode]
     );
     if (newerApprovedRows.length > 0) {
@@ -436,6 +436,12 @@ const processStokOpnameSave = async (req, res, mode) => {
   } catch (error) {
     await connection.rollback();
     console.error(`Stok opname ${mode} error:`, error);
+    if (error?.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        status: 'error',
+        message: 'Stok opname periode ini sedang diproses secara bersamaan. Silakan muat ulang halaman.',
+      });
+    }
     return res.status(500).json({
       status: 'error',
       message:
@@ -517,7 +523,7 @@ export const verifyStokOpname = async (req, res) => {
     await connection.beginTransaction();
 
     const [newerApprovedRows] = await connection.query(
-      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1",
+      "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1 FOR UPDATE",
       [periode]
     );
     if (newerApprovedRows.length > 0) {
@@ -616,7 +622,7 @@ export const verifyStokOpname = async (req, res) => {
     if (nextStatusPeriode === 'Disetujui') {
       const modulIds = resolvedItems.map((it) => it.detail.modul_id);
       const [modulRows] = await connection.query(
-        'SELECT id, stok_reserved FROM modul WHERE id IN (?) FOR UPDATE',
+        'SELECT id, stok_reserved FROM modul WHERE id IN (?) ORDER BY id ASC FOR UPDATE',
         [modulIds]
       );
       const modulMap = new Map(modulRows.map((m) => [m.id, m]));

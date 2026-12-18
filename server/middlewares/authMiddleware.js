@@ -1,6 +1,12 @@
 import jwt from 'jsonwebtoken';
 
-const getJwtSecret = () => process.env.JWT_SECRET || 'inventory_rsq_dev_secret_key';
+const getJwtSecret = () => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET wajib dikonfigurasi pada environment production.');
+  }
+  return 'inventory_rsq_dev_secret_key';
+};
 
 export const verifyToken = (req, res, next) => {
   const authHeader = req.headers.authorization || '';

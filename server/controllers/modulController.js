@@ -1,5 +1,6 @@
 import pool from '../config/database.js';
 import { removeLocalUploadFile } from '../middlewares/uploadMiddleware.js';
+import { ensurePesananSchema, expireOverdueOrders } from './pesananController.js';
 
 const MAX_JUDUL_LENGTH = 150;
 const MIN_PRICE_RUPIAH = 1000;
@@ -129,6 +130,8 @@ const validateModulPayload = (body = {}, { requireStok = true } = {}) => {
 export const getAllModul = async (req, res) => {
   try {
     await ensureModulActiveColumn();
+    await ensurePesananSchema();
+    await expireOverdueOrders();
     const search = String(req.query.search ?? '').trim();
     const jenisId = parsePositiveId(req.query.jenis_id);
     const status = String(req.query.status ?? '').trim();
@@ -191,6 +194,8 @@ export const getModulById = async (req, res) => {
     }
 
     await ensureModulActiveColumn();
+    await ensurePesananSchema();
+    await expireOverdueOrders();
     const isSantri = req.user?.role === 'santri';
     const [rows] = await pool.query(
       `SELECT m.id, m.judul_modul, m.jenis_id, jm.nama_jenis,
@@ -309,25 +314,15 @@ export const createModul = async (req, res) => {
 export const updateModul = async (req, res) => {
   const uploadedCoverPath = req.file ? `/uploads/modul/${req.file.filename}` : null;
 
+  let connection;
   try {
+    await ensureModulActiveColumn();
     const id = parsePositiveId(req.params.id);
     if (!id) {
       removeLocalUploadFile(uploadedCoverPath);
       return res.status(400).json({
         status: 'error',
         message: 'ID modul tidak valid.',
-      });
-    }
-
-    const [targetRows] = await pool.query(
-      'SELECT id, stok_fisik, stok_reserved, cover FROM modul WHERE id = ? LIMIT 1',
-      [id]
-    );
-    if (targetRows.length === 0) {
-      removeLocalUploadFile(uploadedCoverPath);
-      return res.status(404).json({
-        status: 'error',
-        message: 'Data modul tidak ditemukan.',
       });
     }
 
@@ -342,12 +337,30 @@ export const updateModul = async (req, res) => {
     }
 
     const { judulModul, jenisId, hpp, hargaJual } = validation.data;
+
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [targetRows] = await connection.query(
+      'SELECT id, stok_fisik, stok_reserved, cover FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
+      [id]
+    );
+    if (targetRows.length === 0) {
+      await connection.rollback();
+      removeLocalUploadFile(uploadedCoverPath);
+      return res.status(404).json({
+        status: 'error',
+        message: 'Data modul tidak ditemukan.',
+      });
+    }
+
     const existingModul = targetRows[0];
     const stokFisik = Number(existingModul.stok_fisik ?? 0);
     const stokReserved = Number(existingModul.stok_reserved || 0);
 
-    const [jenisRows] = await pool.query('SELECT id FROM jenis_modul WHERE id = ? LIMIT 1', [jenisId]);
+    const [jenisRows] = await connection.query('SELECT id FROM jenis_modul WHERE id = ? LIMIT 1', [jenisId]);
     if (jenisRows.length === 0) {
+      await connection.rollback();
       removeLocalUploadFile(uploadedCoverPath);
       return res.status(400).json({
         status: 'error',
@@ -356,11 +369,12 @@ export const updateModul = async (req, res) => {
       });
     }
 
-    const [duplicateRows] = await pool.query(
+    const [duplicateRows] = await connection.query(
       'SELECT id FROM modul WHERE LOWER(judul_modul) = LOWER(?) AND id != ? LIMIT 1',
       [judulModul, id]
     );
     if (duplicateRows.length > 0) {
+      await connection.rollback();
       removeLocalUploadFile(uploadedCoverPath);
       return res.status(409).json({
         status: 'error',
@@ -371,6 +385,7 @@ export const updateModul = async (req, res) => {
 
     const nextCover = uploadedCoverPath || existingModul.cover;
     if (!nextCover) {
+      await connection.rollback();
       return res.status(400).json({
         status: 'error',
         field: 'cover',
@@ -381,7 +396,7 @@ export const updateModul = async (req, res) => {
     const status = computeModulStatus(stokFisik, stokReserved);
 
     // Stok fisik tidak diubah dari form Edit Modul
-    await pool.query(
+    await connection.query(
       `UPDATE modul
        SET judul_modul = ?, jenis_id = ?, hpp = ?, harga_jual = ?, status = ?, cover = ?
        WHERE id = ?`,
@@ -389,12 +404,14 @@ export const updateModul = async (req, res) => {
     );
 
     // Sinkronkan subtotal di keranjang santri dengan harga jual terbaru
-    await pool.query(
+    await connection.query(
       `UPDATE keranjang
        SET subtotal = LEAST(2147483647, CAST(jumlah AS UNSIGNED) * CAST(? AS UNSIGNED))
        WHERE modul_id = ?`,
       [hargaJual, id]
     );
+
+    await connection.commit();
 
     if (uploadedCoverPath && existingModul.cover && existingModul.cover !== uploadedCoverPath) {
       removeLocalUploadFile(existingModul.cover);
@@ -416,17 +433,26 @@ export const updateModul = async (req, res) => {
       data: formatModulRow(updatedRows[0]),
     });
   } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+      }
+    }
     removeLocalUploadFile(uploadedCoverPath);
     console.error('Update modul error:', error);
     return res.status(500).json({
       status: 'error',
       message: 'Terjadi kesalahan saat memperbarui modul.',
     });
+  } finally {
+    if (connection) connection.release();
   }
 };
 
 // Hapus modul
 export const deleteModul = async (req, res) => {
+  let connection;
   try {
     const id = parsePositiveId(req.params.id);
     if (!id) {
@@ -436,11 +462,15 @@ export const deleteModul = async (req, res) => {
       });
     }
 
-    const [targetRows] = await pool.query(
-      'SELECT id, cover FROM modul WHERE id = ? LIMIT 1',
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+
+    const [targetRows] = await connection.query(
+      'SELECT id, cover FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
       [id]
     );
     if (targetRows.length === 0) {
+      await connection.rollback();
       return res.status(404).json({
         status: 'error',
         message: 'Data modul tidak ditemukan.',
@@ -448,11 +478,12 @@ export const deleteModul = async (req, res) => {
     }
 
     // Validasi modul belum ada di detail pesanan
-    const [orderRefRows] = await pool.query(
+    const [orderRefRows] = await connection.query(
       'SELECT COUNT(*) AS total FROM detail_pesanan WHERE modul_id = ?',
       [id]
     );
     if (orderRefRows[0].total > 0) {
+      await connection.rollback();
       return res.status(409).json({
         status: 'error',
         message: 'Modul tidak dapat dihapus karena sudah tercatat dalam riwayat pesanan.',
@@ -460,11 +491,12 @@ export const deleteModul = async (req, res) => {
     }
 
     // Validasi modul belum tercatat dalam riwayat stok opname
-    const [opnameRefRows] = await pool.query(
+    const [opnameRefRows] = await connection.query(
       'SELECT COUNT(*) AS total FROM detail_stok_opname WHERE modul_id = ?',
       [id]
     );
     if (opnameRefRows[0].total > 0) {
+      await connection.rollback();
       return res.status(409).json({
         status: 'error',
         message: 'Modul tidak dapat dihapus karena sudah tercatat dalam riwayat stok opname.',
@@ -472,18 +504,20 @@ export const deleteModul = async (req, res) => {
     }
 
     // Validasi modul belum tercatat dalam riwayat modul masuk
-    const [modulMasukRefRows] = await pool.query(
+    const [modulMasukRefRows] = await connection.query(
       'SELECT COUNT(*) AS total FROM detail_modul_masuk WHERE modul_id = ?',
       [id]
     );
     if (modulMasukRefRows[0].total > 0) {
+      await connection.rollback();
       return res.status(409).json({
         status: 'error',
         message: 'Modul tidak dapat dihapus karena sudah tercatat dalam riwayat modul masuk. Gunakan fitur nonaktifkan modul.',
       });
     }
 
-    await pool.query('DELETE FROM modul WHERE id = ?', [id]);
+    await connection.query('DELETE FROM modul WHERE id = ?', [id]);
+    await connection.commit();
     removeLocalUploadFile(targetRows[0].cover);
 
     return res.json({
@@ -491,6 +525,12 @@ export const deleteModul = async (req, res) => {
       message: 'Modul berhasil dihapus!',
     });
   } catch (error) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch {
+      }
+    }
     console.error('Delete modul error:', error);
     if (error.errno === 1451 || error.code === 'ER_ROW_IS_REFERENCED_2') {
       return res.status(409).json({
@@ -502,6 +542,8 @@ export const deleteModul = async (req, res) => {
       status: 'error',
       message: 'Terjadi kesalahan saat menghapus modul.',
     });
+  } finally {
+    if (connection) connection.release();
   }
 };
 
