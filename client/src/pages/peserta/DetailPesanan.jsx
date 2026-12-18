@@ -73,6 +73,7 @@ export default function DetailPesanan() {
   });
   const [isLoading, setIsLoading] = useState(() => !(location.state?.order && (!id || location.state.order.id === id)) && Boolean(id));
   const [fetchError, setFetchError] = useState('');
+  const [isReordering, setIsReordering] = useState(false);
 
   const targetOrderId = id || location.state?.order?.id;
 
@@ -117,11 +118,17 @@ export default function DetailPesanan() {
     const checkExpired = () => {
       if (!expirySyncedRef.current && order && isOrderExpired(order, Date.now())) {
         expirySyncedRef.current = true;
+        setNewProofFile(null);
+        setNewProofRawFile(null);
         fetchOrderDetail({ silent: true });
       }
     };
 
     checkExpired();
+    if (order && (order.status === 'Kedaluwarsa' || order.statusPembayaran === 'Kedaluwarsa')) {
+      setNewProofFile(null);
+      setNewProofRawFile(null);
+    }
     const interval = setInterval(checkExpired, 30000);
     return () => clearInterval(interval);
   }, [order, fetchOrderDetail]);
@@ -561,9 +568,25 @@ export default function DetailPesanan() {
   };
 
   const handlePesanLagi = async () => {
-    if (!order || !order.items?.length) return;
-    const addedIds = await addOrderItemsToKeranjang(order.items);
-    navigate('/keranjang', { state: { precheckedIds: addedIds } });
+    if (isReordering || !order || !order.items?.length) return;
+    setIsReordering(true);
+    try {
+      const { addedIds, failedItems } = await addOrderItemsToKeranjang(order.items);
+      if (addedIds.length === 0) {
+        showToast(
+          failedItems[0]?.message || 'Semua modul pada pesanan ini sedang nonaktif atau stoknya habis.',
+          'error'
+        );
+        return;
+      }
+      const warningToast =
+        failedItems.length > 0
+          ? `Sebagian modul tidak dapat ditambahkan: ${failedItems.map((f) => `${f.nama} (${f.message})`).join(', ')}`
+          : '';
+      navigate('/keranjang', { state: { precheckedIds: addedIds, warningToast } });
+    } finally {
+      setIsReordering(false);
+    }
   };
 
   const handleKembaliKePesanan = () => {
@@ -868,6 +891,11 @@ export default function DetailPesanan() {
                           Silakan unggah bukti transfer pelunasan melalui tombol{' '}
                           <strong>Unggah Ulang Bukti</strong> di bawah.
                         </>
+                      ) : hasPartialPaymentInHistory ? (
+                        <>
+                          Silakan unggah ulang bukti transfer yang valid melalui tombol{' '}
+                          <strong>Unggah Ulang Bukti</strong> di bawah.
+                        </>
                       ) : (
                         <>
                           Unggah ulang bukti transfer dalam <strong>1 x 24 jam</strong> agar pesanan tidak{' '}
@@ -908,7 +936,9 @@ export default function DetailPesanan() {
                     Pesanan Kedaluwarsa
                   </div>
                   <div style={{ fontSize: '12.5px', color: '#c2410c', marginTop: '3px', lineHeight: '1.5' }}>
-                    Batas waktu pembayaran Transfer Bank (1 x 24 jam) telah berakhir dan belum ada bukti transfer yang diunggah. Silakan buat pesanan baru.
+                    {proofHistory.length > 0
+                      ? 'Batas waktu unggah ulang bukti transfer (1 x 24 jam) telah berakhir setelah bukti sebelumnya ditolak. Silakan buat pesanan baru.'
+                      : 'Batas waktu pembayaran Transfer Bank (1 x 24 jam) telah berakhir dan belum ada bukti transfer yang diunggah. Silakan buat pesanan baru.'}
                   </div>
                 </div>
               </div>
@@ -1095,8 +1125,9 @@ export default function DetailPesanan() {
                       {(() => {
                         const visibleHistory = proofHistory;
                         const showHistoryHeaders = isDitolak || visibleHistory.length > 1;
+                        const canShowNewProofPreview = Boolean(newProofFile && (canEditProof || canReuploadOnReject));
 
-                        if (visibleHistory.length > 0 || newProofFile) {
+                        if (visibleHistory.length > 0 || canShowNewProofPreview) {
                           return (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
@@ -1104,7 +1135,7 @@ export default function DetailPesanan() {
                                   const isLast = idx === arr.length - 1;
                                   const isProofRejected = proof.status === 'Ditolak';
                                   const isProofApproved = proof.status === 'Disetujui';
-                                  if (newProofFile && !isDitolak && isLast && proof.status === 'Menunggu Verifikasi') {
+                                  if (canShowNewProofPreview && !isDitolak && isLast && proof.status === 'Menunggu Verifikasi') {
                                     return null;
                                   }
                                   return (
@@ -1213,7 +1244,7 @@ export default function DetailPesanan() {
                                   );
                                 })}
 
-                                {newProofFile && (
+                                {canShowNewProofPreview && (
                                   <div
                                     className="proof-preview-card"
                                     style={{
@@ -1463,12 +1494,17 @@ export default function DetailPesanan() {
                 {order.status === 'Selesai' && (
                   <button
                     type="button"
+                    disabled={isReordering}
                     onClick={handlePesanLagi}
                     className="btn-primary-green"
-                    style={styles.btnPesanLagi}
+                    style={{
+                      ...styles.btnPesanLagi,
+                      opacity: isReordering ? 0.65 : 1,
+                      cursor: isReordering ? 'not-allowed' : 'pointer',
+                    }}
                   >
                     <ShoppingBagOutlinedIcon sx={{ fontSize: 18 }} />
-                    <span>Pesan Lagi</span>
+                    <span>{isReordering ? 'Memproses...' : 'Pesan Lagi'}</span>
                   </button>
                 )}
               </div>

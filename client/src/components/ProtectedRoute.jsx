@@ -9,6 +9,7 @@ import {
   isTokenValid,
   markSessionExpired,
   parseJwtPayload,
+  SESSION_EXPIRED_EVENT,
   updateAuthUser,
 } from '../utils/api';
 
@@ -27,6 +28,15 @@ export function ProtectedRoute({ allowedRoles = [], children }) {
   const [sessionState, setSessionState] = useState(() =>
     token && tokenValid && verifiedSessionToken === token ? 'valid' : 'checking'
   ); // 'checking' | 'valid' | 'expired'
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      verifiedSessionToken = null;
+      setSessionState('expired');
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;

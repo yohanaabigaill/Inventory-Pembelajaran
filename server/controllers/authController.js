@@ -6,9 +6,17 @@ import pool from '../config/database.js';
 
 const BCRYPT_SALT_ROUNDS = 10;
 const OTP_EXPIRY_MINUTES = 10;
+const MAX_OTP_ATTEMPTS = 5;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const OTP_REGEX = /^\d{6}$/;
 
-const getJwtSecret = () => process.env.JWT_SECRET || 'inventory_rsq_dev_secret_key';
+const getJwtSecret = () => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET wajib dikonfigurasi pada environment production.');
+  }
+  return 'inventory_rsq_dev_secret_key';
+};
 
 let authTablesReady = false;
 
@@ -20,12 +28,29 @@ const ensureAuthTables = async () => {
       \`email\` VARCHAR(100) NOT NULL,
       \`otp_code\` VARCHAR(6) NOT NULL,
       \`is_verified\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`failed_attempts\` INT NOT NULL DEFAULT 0,
       \`expires_at\` DATETIME NOT NULL,
       \`created_at\` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX \`idx_password_resets_email\` (\`email\`)
     )
   `);
+  const [cols] = await pool.query(
+    `SELECT COLUMN_NAME
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'password_resets' AND COLUMN_NAME = 'failed_attempts'`
+  );
+  if (cols.length === 0) {
+    await pool.query(
+      'ALTER TABLE `password_resets` ADD COLUMN `failed_attempts` INT NOT NULL DEFAULT 0 AFTER `is_verified`'
+    );
+  }
   authTablesReady = true;
+};
+
+const isOtpEqual = (expectedOtp, inputOtp) => {
+  const a = Buffer.from(String(expectedOtp || ''), 'utf8');
+  const b = Buffer.from(String(inputOtp || ''), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
 const isBcryptHash = (value = '') =>
@@ -273,7 +298,7 @@ export const verifyOtp = async (req, res) => {
     }
 
     const [rows] = await pool.query(
-      `SELECT id, otp_code, expires_at
+      `SELECT id, otp_code, failed_attempts, expires_at
        FROM password_resets
        WHERE email = ? AND expires_at > NOW()
        ORDER BY id DESC
@@ -281,14 +306,34 @@ export const verifyOtp = async (req, res) => {
       [email]
     );
 
-    if (rows.length === 0 || rows[0].otp_code !== otp) {
+    if (rows.length === 0) {
       return res.status(400).json({
         status: 'error',
         message: 'Kode OTP tidak valid atau sudah kedaluwarsa.',
       });
     }
 
-    await pool.query('UPDATE password_resets SET is_verified = 1 WHERE id = ?', [rows[0].id]);
+    const resetRow = rows[0];
+    if (!isOtpEqual(resetRow.otp_code, otp)) {
+      const nextAttempts = Number(resetRow.failed_attempts || 0) + 1;
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        await pool.query('DELETE FROM password_resets WHERE id = ?', [resetRow.id]);
+        return res.status(429).json({
+          status: 'error',
+          message: `Terlalu banyak percobaan OTP salah (maksimal ${MAX_OTP_ATTEMPTS} kali). Silakan minta kode OTP baru.`,
+        });
+      }
+      await pool.query('UPDATE password_resets SET failed_attempts = ? WHERE id = ?', [
+        nextAttempts,
+        resetRow.id,
+      ]);
+      return res.status(400).json({
+        status: 'error',
+        message: `Kode OTP tidak valid. Sisa percobaan: ${MAX_OTP_ATTEMPTS - nextAttempts} kali.`,
+      });
+    }
+
+    await pool.query('UPDATE password_resets SET is_verified = 1 WHERE id = ?', [resetRow.id]);
 
     return res.json({
       status: 'success',
@@ -311,6 +356,12 @@ export const resetPassword = async (req, res) => {
     const newPassword = String(req.body.newPassword ?? '');
     const confirmPassword = String(req.body.confirmPassword ?? '');
 
+    if (!email || !EMAIL_REGEX.test(email) || !OTP_REGEX.test(otp)) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Sesi verifikasi OTP tidak valid atau sudah kedaluwarsa. Silakan ulangi permintaan OTP.',
+      });
+    }
     if (!newPassword || !confirmPassword) {
       return res.status(400).json({
         status: 'error',
@@ -347,8 +398,15 @@ export const resetPassword = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, BCRYPT_SALT_ROUNDS);
-    await pool.query('UPDATE users SET password = ? WHERE email = ?', [hashedPassword, email]);
+    const [updateRes] = await pool.query('UPDATE users SET password = ? WHERE email = ?', [hashedPassword, email]);
     await pool.query('DELETE FROM password_resets WHERE email = ?', [email]);
+
+    if (updateRes.affectedRows === 0) {
+      return res.status(404).json({
+        status: 'error',
+        message: 'Akun pengguna tidak ditemukan.',
+      });
+    }
 
     return res.json({
       status: 'success',

@@ -133,6 +133,8 @@ export default function Checkout() {
         if (Array.isArray(modulRes?.data)) {
           const modulMap = new Map(modulRes.data.map((m) => [Number(m.id), m]));
           let hasRemovedMissing = false;
+          let hasQtyClamped = false;
+          let hasTypeChanged = false;
           setCheckoutItems((prev) => {
             const nextList = [];
             for (const it of prev) {
@@ -146,7 +148,14 @@ export default function Checkout() {
               );
               const isPo = stokTersedia === 0;
               const maxQty = isPo ? 100 : stokTersedia;
-              const nextQty = Math.max(1, Math.min(Number(it.qty) || 1, maxQty));
+              const prevQty = Number(it.qty) || 1;
+              const nextQty = Math.max(1, Math.min(prevQty, maxQty));
+              if (it.isPo !== undefined && Boolean(it.isPo) !== isPo) {
+                hasTypeChanged = true;
+              }
+              if (nextQty < prevQty) {
+                hasQtyClamped = true;
+              }
               nextList.push({
                 ...it,
                 nama: live.nama || live.judul_modul || it.nama,
@@ -164,10 +173,15 @@ export default function Checkout() {
               } catch {
               }
             }
-            if (hasRemovedMissing) {
+            if (hasRemovedMissing || hasTypeChanged || hasQtyClamped) {
               queueMicrotask(() => {
-                if (isMounted) {
+                if (!isMounted) return;
+                if (hasRemovedMissing) {
                   showToast('Sebagian modul sudah tidak tersedia di katalog dan dihapus dari daftar pesanan.', 'error');
+                } else if (hasTypeChanged) {
+                  showToast('Status ketersediaan modul berubah (Ready Stock / Pre-Order). Silakan periksa kembali pesanan Anda.', 'error');
+                } else if (hasQtyClamped) {
+                  showToast('Sebagian jumlah pesanan disesuaikan karena stok tersedia berkurang.', 'error');
                 }
               });
             }
@@ -354,11 +368,13 @@ export default function Checkout() {
         jumlah: Math.max(1, Number(it.qty) || 1),
       }));
 
+      const expectedHasPo = checkoutItems.some((it) => Boolean(it.isPo));
       const formData = new FormData();
       formData.append('nama_penerima', recipientData.nama.trim());
       formData.append('no_hp_penerima', recipientData.noHp.trim());
       formData.append('metode_pengiriman', metodePengiriman);
       formData.append('metode_pembayaran', metodeBayar);
+      formData.append('expected_tipe_pesanan', expectedHasPo ? 'Pre-Order' : 'Ready Stock');
       formData.append('from', fromSource);
       if (metodePengiriman === 'Via Kurir') {
         formData.append('alamat_pengiriman', recipientData.alamat.trim());

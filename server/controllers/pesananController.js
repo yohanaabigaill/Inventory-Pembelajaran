@@ -479,6 +479,7 @@ export const createPesanan = async (req, res) => {
   let connection;
   try {
     await ensurePesananSchema();
+    await expireOverdueOrders();
 
     const namaPenerima = String(req.body?.nama_penerima ?? req.body?.nama ?? '').trim();
     const noHpRaw = String(req.body?.no_hp_penerima ?? req.body?.noHp ?? '').replace(/[^0-9]/g, '');
@@ -487,6 +488,7 @@ export const createPesanan = async (req, res) => {
     const alamatInput = String(req.body?.alamat_pengiriman ?? req.body?.alamat ?? '').trim();
     const namaUstazah = String(req.body?.nama_ustazah ?? req.body?.ustazahNama ?? '').trim();
     const fromSource = String(req.body?.from ?? 'keranjang').trim().toLowerCase();
+    const expectedTipeRaw = String(req.body?.expected_tipe_pesanan ?? req.body?.expectedTipePesanan ?? '').trim();
 
     let rawItems = req.body?.items;
     if (typeof rawItems === 'string') {
@@ -657,6 +659,21 @@ export const createPesanan = async (req, res) => {
     }
 
     const tipePesanan = hasPo ? 'Pre-Order' : 'Ready Stock';
+    if (
+      (expectedTipeRaw === 'Ready Stock' || expectedTipeRaw === 'Pre-Order') &&
+      tipePesanan !== expectedTipeRaw
+    ) {
+      await connection.rollback();
+      cleanupUploadedFile();
+      return res.status(409).json({
+        status: 'error',
+        code: 'ORDER_TYPE_CHANGED',
+        message:
+          tipePesanan === 'Pre-Order'
+            ? 'Stok modul baru saja habis sehingga pesanan berubah menjadi Pre-Order (7-14 hari kerja). Silakan periksa kembali pesanan Anda di halaman Checkout.'
+            : 'Stok modul Ready Stock baru saja tersedia. Silakan muat ulang halaman Checkout untuk melanjutkan sebagai Ready Stock.',
+      });
+    }
     const totalHarga = subtotalModul + ongkir;
     const isCodUstazah = metodePengiriman === 'Titip ke Ustazah' && metodePembayaran === 'Tunai';
     const initialStatusPembayaran =

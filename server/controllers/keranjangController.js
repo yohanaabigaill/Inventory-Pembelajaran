@@ -1,4 +1,5 @@
 import pool from '../config/database.js';
+import { ensurePesananSchema, expireOverdueOrders } from './pesananController.js';
 
 const MAX_PO_QTY = 100;
 const MAX_MYSQL_INT = 2147483647;
@@ -45,7 +46,18 @@ const formatCartRow = (row) => {
   };
 };
 
-const loadUserCart = async (executor, userId) => {
+const loadUserCart = async (executor, userId, { lock = false } = {}) => {
+  if (lock) {
+    await executor.query(
+      `SELECT m.id
+       FROM modul m
+       INNER JOIN keranjang k ON k.modul_id = m.id
+       WHERE k.user_id = ?
+       ORDER BY m.id ASC
+       FOR UPDATE`,
+      [userId]
+    );
+  }
   const [rows] = await executor.query(
     `SELECT k.id AS keranjang_id, k.modul_id, k.jumlah, k.subtotal,
             m.judul_modul, m.harga_jual, m.stok_fisik, m.stok_reserved, m.stok_tersedia, m.cover, m.is_active,
@@ -54,7 +66,7 @@ const loadUserCart = async (executor, userId) => {
      INNER JOIN modul m ON k.modul_id = m.id
      INNER JOIN jenis_modul jm ON m.jenis_id = jm.id
      WHERE k.user_id = ?
-     ORDER BY k.created_at ASC, k.id ASC`,
+     ORDER BY k.created_at ASC, k.id ASC${lock ? ' FOR UPDATE' : ''}`,
     [userId]
   );
 
@@ -84,10 +96,27 @@ const loadUserCart = async (executor, userId) => {
   return rows.map(formatCartRow);
 };
 
+const loadUserCartInTx = async (userId) => {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const items = await loadUserCart(connection, userId, { lock: true });
+    await connection.commit();
+    return items;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};
+
 // Ambil seluruh item keranjang milik santri yang sedang login
 export const getKeranjang = async (req, res) => {
   try {
-    const items = await loadUserCart(pool, req.user.id);
+    await ensurePesananSchema();
+    await expireOverdueOrders();
+    const items = await loadUserCartInTx(req.user.id);
     return res.json({
       status: 'success',
       data: items,
@@ -123,6 +152,8 @@ export const addToKeranjang = async (req, res) => {
 
   let connection;
   try {
+    await ensurePesananSchema();
+    await expireOverdueOrders();
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -192,7 +223,7 @@ export const addToKeranjang = async (req, res) => {
 
     await connection.commit();
 
-    const items = await loadUserCart(pool, req.user.id);
+    const items = await loadUserCartInTx(req.user.id);
     return res.status(existing ? 200 : 201).json({
       status: 'success',
       message: isPo
@@ -239,6 +270,8 @@ export const updateKeranjangItem = async (req, res) => {
 
   let connection;
   try {
+    await ensurePesananSchema();
+    await expireOverdueOrders();
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
@@ -306,7 +339,7 @@ export const updateKeranjangItem = async (req, res) => {
 
     await connection.commit();
 
-    const items = await loadUserCart(pool, req.user.id);
+    const items = await loadUserCartInTx(req.user.id);
     return res.json({
       status: 'success',
       message: 'Jumlah keranjang diperbarui.',
@@ -351,7 +384,7 @@ export const removeKeranjangItem = async (req, res) => {
       });
     }
 
-    const items = await loadUserCart(pool, req.user.id);
+    const items = await loadUserCartInTx(req.user.id);
     return res.json({
       status: 'success',
       message: 'Modul berhasil dihapus dari keranjang',
@@ -386,7 +419,7 @@ export const removeKeranjangBulk = async (req, res) => {
         [req.user.id, modulIds]
       );
 
-      const items = await loadUserCart(pool, req.user.id);
+      const items = await loadUserCartInTx(req.user.id);
       return res.json({
         status: 'success',
         message: `${result.affectedRows} modul terpilih dihapus dari keranjang`,

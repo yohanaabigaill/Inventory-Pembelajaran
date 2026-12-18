@@ -35,6 +35,7 @@ export default function Keranjang() {
   const syncSeqRef = useRef({});
   const qtyDebounceTimersRef = useRef({});
   const appliedPrecheckRef = useRef(false);
+  const appliedWarningRef = useRef(false);
 
   // Toast
   const [notification, setNotification] = useState(null);
@@ -86,6 +87,11 @@ export default function Keranjang() {
             .filter((it) => isPoItem(it) === targetIsPo)
             .forEach((it) => initialCheckedIds.add(it.id));
         }
+      }
+
+      if (!appliedWarningRef.current && location.state?.warningToast) {
+        appliedWarningRef.current = true;
+        showToast(location.state.warningToast, 'error');
       }
 
       setCartItems(
