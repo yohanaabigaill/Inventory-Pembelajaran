@@ -1007,7 +1007,6 @@ export default function LaporanStok() {
   // State Focus Filter Tanggal
   const [isDateFocused, setIsDateFocused] = useState(false);
 
-
   const isSingleDateReport = selectedReport === 'stok_balance';
 
   // Judul Header Banner
@@ -1041,7 +1040,7 @@ export default function LaporanStok() {
     }
   }, [selectedReport]);
 
-  // Ambil data laporan dari backend sesuai jenis laporan & filter aktif
+  // Ambil data laporan sesuai jenis laporan & filter aktif
   useEffect(() => {
     let isMounted = true;
     const fetchLaporan = async () => {

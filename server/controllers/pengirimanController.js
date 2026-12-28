@@ -19,6 +19,7 @@ const isValidIsoCalendarDate = (value) => {
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 };
 
+// Hapus file upload sementara jika proses gagal atau dibatalkan
 const removeUploadedFile = (file) => {
   if (!file?.path) return;
   try {
@@ -29,6 +30,7 @@ const removeUploadedFile = (file) => {
   }
 };
 
+// Ubah nilai tanggal menjadi format YYYY-MM-DD
 const formatLocalIsoDate = (value) => {
   if (!value) return '';
   if (typeof value === 'string' && ISO_DATE_REGEX.test(value.trim())) {
@@ -124,6 +126,7 @@ const formatAdminPengirimanOrder = (order, rawTanggalKirim = null) => {
   };
 };
 
+// Ambil dan format satu data pesanan
 const loadSingleShippingOrder = async (executor, orderParam) => {
   const { clause, value } = buildOrderWhereByParam(orderParam);
   const [rows] = await executor.query(
@@ -262,6 +265,7 @@ export const updateStatusPengiriman = async (req, res) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    // Kunci baris pesanan selama transaksi
     const [rows] = await connection.query(
       `SELECT p.* FROM pesanan p WHERE ${clause} LIMIT 1 FOR UPDATE`,
       [value]
@@ -386,6 +390,7 @@ export const updateStatusPengiriman = async (req, res) => {
             });
           }
 
+          // Potong stok fisik dan stok reserved, lalu perbarui status modul
           const nextFisik = Math.max(0, stokFisik - reqInfo.totalQty);
           const nextReserved = Math.max(0, Number(modul.stok_reserved ?? 0) - reqInfo.totalQty);
           const nextModulStatus = computeModulStatus(nextFisik, nextReserved);
@@ -398,6 +403,7 @@ export const updateStatusPengiriman = async (req, res) => {
       }
     }
 
+    // Cek admin dapat mengunggah foto bukti sampai untuk metode & status ini
     const isAdminAllowedProofMethod =
       pesanan.metode_pengiriman === 'Ambil di RSQ Pusat' ||
       pesanan.metode_pengiriman === 'Titip ke Ustazah';

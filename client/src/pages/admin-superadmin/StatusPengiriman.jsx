@@ -4,7 +4,6 @@ import Sidebar from '../../components/Sidebar';
 import Navbar from '../../components/Navbar';
 import { apiRequest } from '../../utils/api';
 import { potongStokSaatDikirim } from '../../utils/stockManager';
-import buktiSampaiImg from '../../assets/bukti_pengiriman.jpg';
 
 // Icons
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
@@ -48,151 +47,6 @@ const formatRupiah = (number) => {
     maximumFractionDigits: 0
   }).format(number || 0);
 };
-
-// Data Pengiriman
-const INITIAL_PENGIRIMAN = [
-  {
-    id: 'ORD-2026-001',
-    idPesanan: 'ORD-2026-001',
-    namaPembeli: 'Yohana Abigail',
-    noHp: '0812-3456-7890',
-    metode: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    alamat: 'Jl. Hang Kesturi, Nongsa',
-    ustazahNama: '',
-    lokasiAmbil: '',
-    tanggalKirim: '',
-    status: 'Perlu Dikirim',
-    itemModul: [
-      { nama: 'Tilawah Asasi', qty: 5, harga: 25000 },
-      { nama: 'Tajwidi', qty: 3, harga: 30000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-002',
-    idPesanan: 'ORD-2026-002',
-    namaPembeli: 'Ririn Anisa',
-    noHp: '0857-9876-5432',
-    metode: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    alamat: 'Komplek Griya Indah Blok C3',
-    ustazahNama: '',
-    lokasiAmbil: 'Kantor RSQ Pusat',
-    tanggalKirim: '',
-    status: 'Perlu Dikirim',
-    itemModul: [
-      { nama: 'Buku Prestasi Anak', qty: 10, harga: 15000 },
-      { nama: 'Anak 1', qty: 10, harga: 20000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-003',
-    idPesanan: 'ORD-2026-003',
-    namaPembeli: 'Hendra Pratama',
-    noHp: '0821-5566-7788',
-    metode: 'Titip ke Ustazah',
-    ongkirFlat: 0,
-    alamat: 'Kavling Baru, Batu Aji',
-    ustazahNama: 'Ustazah Fatimah Azzahra',
-    lokasiAmbil: '',
-    tanggalKirim: '',
-    status: 'Perlu Dikirim',
-    itemModul: [
-      { nama: 'Tahmidi', qty: 4, harga: 28000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-004',
-    idPesanan: 'ORD-2026-004',
-    namaPembeli: 'Ust. Ridwan Kamil',
-    noHp: '0813-1122-3344',
-    metode: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    alamat: 'Perumhan Taman Raya Blok B',
-    ustazahNama: '',
-    lokasiAmbil: '',
-    tanggalKirim: '2026-10-11',
-    status: 'Dikirim',
-    itemModul: [
-      { nama: 'Mushaf Ash Shahib A5 Terjemah', qty: 8, harga: 75000 },
-      { nama: 'Panduan Guru', qty: 2, harga: 40000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-005',
-    idPesanan: 'ORD-2026-005',
-    namaPembeli: 'Budi Santoso',
-    noHp: '0878-4455-6677',
-    metode: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    alamat: 'Perumahan Green Vienna Blok D',
-    ustazahNama: '',
-    lokasiAmbil: 'Kantor RSQ Pusat',
-    tanggalKirim: '2026-10-12',
-    status: 'Dikirim',
-    itemModul: [
-      { nama: 'Khat', qty: 4, harga: 22000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-006',
-    idPesanan: 'ORD-2026-006',
-    namaPembeli: 'Farhan Ramadhan',
-    noHp: '0812-7788-9900',
-    metode: 'Titip ke Ustazah',
-    ongkirFlat: 0,
-    alamat: 'Jl. Sukajadi No. 102, Sukasari',
-    ustazahNama: 'Ustazah Maryam S.Pd.I',
-    lokasiAmbil: '',
-    tanggalKirim: '2026-10-13',
-    status: 'Dikirim',
-    itemModul: [
-      { nama: 'Tahsin Dewasa', qty: 3, harga: 35000 },
-      { nama: 'Tajwidi', qty: 1, harga: 30000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-007',
-    idPesanan: 'ORD-2026-007',
-    namaPembeli: 'Dewi Lestari',
-    noHp: '0852-3344-5566',
-    metode: 'Via Kurir',
-    ongkirFlat: ONGKIR_FLAT_KURIR,
-    alamat: 'Jl. Antapani Raya No. 15',
-    ustazahNama: '',
-    lokasiAmbil: '',
-    tanggalKirim: '2026-10-10',
-    status: 'Selesai',
-    buktiSampai: {
-      fotoUrl: buktiSampaiImg,
-      tanggal: '2026-10-10 14:30'
-    },
-    itemModul: [
-      { nama: 'Buku Prestasi Anak', qty: 5, harga: 15000 }
-    ]
-  },
-  {
-    id: 'ORD-2026-008',
-    idPesanan: 'ORD-2026-008',
-    namaPembeli: 'Rian Hidayat',
-    noHp: '0877-6655-4433',
-    metode: 'Ambil di RSQ Pusat',
-    ongkirFlat: 0,
-    alamat: 'Komp. Margahayu Kencana Blok B2',
-    ustazahNama: '',
-    lokasiAmbil: 'Kantor RSQ Pusat',
-    tanggalKirim: '2026-10-09',
-    status: 'Selesai',
-    buktiSampai: {
-      fotoUrl: null,
-      tanggal: '2026-10-09'
-    },
-    itemModul: [
-      { nama: 'Tilawah Asasi', qty: 4, harga: 25000 },
-      { nama: 'Khat', qty: 2, harga: 22000 }
-    ]
-  }
-];
 
 // Dropdown
 function CustomDropdown({
@@ -1858,11 +1712,6 @@ export default function StatusPengiriman() {
                     >
                       <CloseOutlinedIcon sx={{ fontSize: 16 }} />
                     </button>
-                  )}
-                  {proofError && (
-                    <div style={{ marginTop: '6px', fontSize: '12px', fontWeight: '600', color: '#dc2626' }}>
-                      {proofError}
-                    </div>
                   )}
                 </div>
               </div>

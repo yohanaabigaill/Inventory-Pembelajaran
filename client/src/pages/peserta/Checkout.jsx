@@ -326,6 +326,8 @@ export default function Checkout() {
 
     if (!recipientData.noHp.trim()) {
       errors.noHp = 'Nomor WhatsApp / Hp wajib diisi';
+    } else if (!recipientData.noHp.trim().startsWith('08')) {
+      errors.noHp = 'Nomor WhatsApp / Hp harus diawali dengan 08';
     } else if (recipientData.noHp.length < 10 || recipientData.noHp.length > 13) {
       errors.noHp = 'Nomor WhatsApp / Hp harus 10 - 13 digit angka';
     }
