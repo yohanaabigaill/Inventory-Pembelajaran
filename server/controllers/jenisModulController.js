@@ -2,6 +2,7 @@ import pool from '../config/database.js';
 
 const MAX_NAMA_LENGTH = 100;
 
+// Mengubah input ID menjadi angka dan memastikan nilainya bilangan bulat positif
 const parsePositiveId = (rawId) => {
   const id = Number(rawId);
   return Number.isInteger(id) && id > 0 ? id : null;
@@ -30,6 +31,7 @@ const validateNamaJenis = (namaJenis) => {
   return null;
 };
 
+// Ambil semua data jenis modul
 export const getAllJenisModul = async (req, res) => {
   try {
     const search = String(req.query.search ?? '').trim();
@@ -57,6 +59,7 @@ export const getAllJenisModul = async (req, res) => {
   }
 };
 
+// Ambil detail satu jenis modul berdasarkan ID
 export const getJenisModulById = async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
@@ -119,6 +122,7 @@ export const createJenisModul = async (req, res) => {
       });
     }
 
+    // Simpan jenis modul baru ke database
     const [result] = await pool.query(
       'INSERT INTO jenis_modul (nama_jenis) VALUES (?)',
       [namaJenis]
@@ -171,6 +175,7 @@ export const updateJenisModul = async (req, res) => {
       });
     }
 
+    // Pastikan data yang akan diubah ada di database
     const [targetRows] = await pool.query(
       'SELECT id FROM jenis_modul WHERE id = ? LIMIT 1',
       [id]
@@ -197,6 +202,7 @@ export const updateJenisModul = async (req, res) => {
       });
     }
 
+    // Simpan perubahan nama jenis modul ke database
     await pool.query('UPDATE jenis_modul SET nama_jenis = ? WHERE id = ?', [namaJenis, id]);
 
     const [updatedRows] = await pool.query(
@@ -236,6 +242,7 @@ export const deleteJenisModul = async (req, res) => {
       });
     }
 
+    // Pastikan data yang akan dihapus ada di database
     const [targetRows] = await pool.query(
       'SELECT id FROM jenis_modul WHERE id = ? LIMIT 1',
       [id]
@@ -248,7 +255,7 @@ export const deleteJenisModul = async (req, res) => {
       });
     }
 
-    // Validasi jenis modul belum dipakai di tabel modul sebelum dihapus
+    // Validasi hapus jenis modul belum dipakai di tabel modul
     const [usedRows] = await pool.query(
       'SELECT COUNT(*) AS total FROM modul WHERE jenis_id = ?',
       [id]
@@ -261,6 +268,7 @@ export const deleteJenisModul = async (req, res) => {
       });
     }
 
+    // Hapus data jenis modul dari database
     await pool.query('DELETE FROM jenis_modul WHERE id = ?', [id]);
 
     return res.json({

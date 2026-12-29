@@ -128,7 +128,7 @@ const fetchAllStockMutations = async () => {
        AND p.status_pembayaran NOT IN ('Dibatalkan', 'Ditolak', 'Kedaluwarsa')`
   );
 
-  // Penyesuaian stok opname yang sudah disetujui (tanggal dicatat pada akhir bulan periode opname)
+  // Penyesuaian stok opname yang sudah disetujui
   const [opnameRows] = await pool.query(
     `SELECT dso.modul_id,
             dso.id AS detail_id,
@@ -154,7 +154,7 @@ const fetchAllStockMutations = async () => {
      WHERE so.status_periode = 'Disetujui'`
   );
 
-  // Pada hari yang sama, urutkan MASUK lebih dulu sebelum KELUAR, lalu OPNAME sebagai penutup
+  // Pada hari yang sama, urutkan MASUK lebih dulu sebelum KELUAR, lalu OPNAME
   const TYPE_ORDER = { MASUK: 1, KELUAR: 2, OPNAME: 3 };
   return [...masukRows, ...keluarRows, ...opnameRows].sort((a, b) => {
     if (a.tanggal !== b.tanggal) return a.tanggal > b.tanggal ? 1 : -1;
@@ -210,7 +210,6 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
           .filter((t) => !startDate || t.tanggal >= startDate)
           .reduce((sum, t) => sum + Number(t.qty_masuk || 0) - Number(t.qty_keluar || 0), 0);
         const stokAwal = currentFisik - netFromStart;
-
         const periodMut = allMut.filter(
           (t) => (!startDate || t.tanggal >= startDate) && (!endDate || t.tanggal <= endDate)
         );
@@ -266,7 +265,9 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
       .map((m) => {
         const currentFisik = Number(m.stok_fisik ?? 0);
         const netAfter = netAfterByModul.get(m.id) || 0;
+        // Hitung mundur stok pada tanggal target dari stok fisik saat ini
         const stokAkhir = currentFisik - netAfter;
+        // Sembunyikan modul nonaktif jika stok akhirnya sudah 0
         if (!isModulActive(m) && stokAkhir === 0) {
           return null;
         }
@@ -313,6 +314,7 @@ const buildReportPayload = async ({ type, startDate, endDate, singleDate, modulF
            ORDER BY p.created_at DESC, p.id DESC`
     );
 
+    // Ambil daftar item modul untuk setiap pesanan
     const orderIds = orderRows.map((o) => o.id);
     const itemsByOrder = new Map();
     if (orderIds.length > 0) {

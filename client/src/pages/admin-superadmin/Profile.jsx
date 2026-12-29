@@ -297,8 +297,8 @@ export default function Profile() {
         newErrors.noHp = 'No. WhatsApp / HP harus diawali dengan 08';
       } else if (editPhone.trim().length < 10) {
         newErrors.noHp = 'No. WhatsApp/HP minimal 10 digit';
-      } else if (editPhone.trim().length > 15) {
-        newErrors.noHp = 'No. WhatsApp / HP maksimal 15 digit';
+      } else if (editPhone.trim().length > 13) {
+        newErrors.noHp = 'No. WhatsApp / HP maksimal 13 digit';
       }
       if (!editAddress.trim()) {
         newErrors.alamat = 'Alamat wajib diisi';

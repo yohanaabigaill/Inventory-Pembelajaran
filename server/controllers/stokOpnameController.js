@@ -181,6 +181,7 @@ const loadPeriodData = async (executor, periode) => {
 
   let itemRows = [];
   if (isFinalOrWaiting) {
+    // Jika sudah diajukan/disetujui, tampilkan hanya item yang tercatat di opname
     const [rows] = await executor.query(
       `SELECT d.modul_id, m.judul_modul, m.jenis_id, jm.nama_jenis,
               d.stok_sistem, m.stok_reserved, d.stok_fisik, d.status_item, d.catatan
@@ -301,6 +302,7 @@ const processStokOpnameSave = async (req, res, mode) => {
   try {
     await connection.beginTransaction();
 
+    // Ambil dan kunci semua modul selama transaksi
     const [modulRows] = await connection.query(
       'SELECT id, stok_fisik FROM modul WHERE is_active = 1 ORDER BY id ASC FOR UPDATE'
     );
@@ -312,6 +314,7 @@ const processStokOpnameSave = async (req, res, mode) => {
       });
     }
 
+    // Cegah perubahan jika sudah ada periode lebih baru yang sudah Disetujui
     const [newerApprovedRows] = await connection.query(
       "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1 FOR UPDATE",
       [periode]
@@ -364,6 +367,7 @@ const processStokOpnameSave = async (req, res, mode) => {
     let filledCount = 0;
     let emptyUnlockedCount = 0;
 
+    // Simpan atau perbarui detail stok fisik untuk setiap modul
     for (const m of modulRows) {
       const existingDetail = existingDetailsMap.get(m.id);
       if (existingDetail?.status_item === 'Disetujui') {
@@ -406,6 +410,7 @@ const processStokOpnameSave = async (req, res, mode) => {
     const nextCatatanPenolakan =
       mode === 'submit' ? null : (existingHeader?.catatan_penolakan || null);
 
+    // Simpan atau perbarui data header stok opname
     let stokOpnameId;
     if (existingHeader) {
       stokOpnameId = existingHeader.id;
@@ -424,6 +429,7 @@ const processStokOpnameSave = async (req, res, mode) => {
       stokOpnameId = insertHeader.insertId;
     }
 
+    // Simpan atau perbarui detail stok fisik untuk setiap modul
     for (const m of modulRows) {
       const existingDetail = existingDetailsMap.get(m.id);
       // Lewati modul yang sudah disetujui
@@ -565,6 +571,7 @@ export const verifyStokOpname = async (req, res) => {
   try {
     await connection.beginTransaction();
 
+    // Cegah perubahan jika sudah ada periode lebih baru yang sudah Disetujui
     const [newerApprovedRows] = await connection.query(
       "SELECT periode FROM stok_opname WHERE periode > ? AND status_periode = 'Disetujui' LIMIT 1 FOR UPDATE",
       [periode]
@@ -650,6 +657,7 @@ export const verifyStokOpname = async (req, res) => {
       });
     }
 
+    // Simpan status verifikasi (Disetujui/Ditolak) untuk setiap modul
     for (const item of resolvedItems) {
       await connection.query(
         'UPDATE detail_stok_opname SET status_item = ? WHERE id = ?',

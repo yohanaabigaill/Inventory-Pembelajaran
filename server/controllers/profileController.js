@@ -37,6 +37,7 @@ export const updateProfile = async (req, res) => {
   const uploadedPhotoPath = req.file ? `/uploads/profile/${req.file.filename}` : null;
 
   try {
+    // Ambil data pengguna saat ini dari database
     const [existingRows] = await pool.query(
       'SELECT id, nama, email, password, role, no_hp, alamat, foto FROM users WHERE id = ? LIMIT 1',
       [req.user.id]
@@ -87,6 +88,7 @@ export const updateProfile = async (req, res) => {
         });
       }
 
+      // Cek email baru sudah dipakai oleh akun lain
       if (rawEmail !== String(existingUser.email || '').toLowerCase()) {
         const [duplicateRows] = await pool.query(
           'SELECT id FROM users WHERE LOWER(email) = ? AND id <> ? LIMIT 1',
@@ -164,12 +166,12 @@ export const updateProfile = async (req, res) => {
         });
       }
 
-      if (nextNoHp.length > 15) {
+      if (nextNoHp.length > 13) {
         if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
         return res.status(400).json({
           status: 'error',
           field: 'noHp',
-          message: 'No. WhatsApp / HP maksimal 15 digit.',
+          message: 'No. WhatsApp / HP maksimal 13 digit.',
         });
       }
 
@@ -204,6 +206,7 @@ export const updateProfile = async (req, res) => {
         });
       }
 
+      // Cocokkan kata sandi lama dengan hash di database
       const isCurrentMatch = await bcrypt.compare(currentPassword, existingUser.password || '');
       if (!isCurrentMatch) {
         if (uploadedPhotoPath) removeLocalUploadFile(uploadedPhotoPath);
@@ -263,6 +266,7 @@ export const updateProfile = async (req, res) => {
       nextFoto = null;
     }
 
+    // Simpan perubahan profil (dan password baru jika diubah) ke database
     const updateFields = ['email = ?', 'nama = ?', 'no_hp = ?', 'alamat = ?', 'foto = ?'];
     const updateValues = [nextEmail, nextNama, nextNoHp, nextAlamat, nextFoto];
 

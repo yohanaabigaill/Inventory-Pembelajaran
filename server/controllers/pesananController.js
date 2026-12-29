@@ -507,7 +507,23 @@ export const createPesanan = async (req, res) => {
       cleanupUploadedFile();
       return res.status(400).json({ status: 'error', field: 'nama', message: 'Nama santri maksimal 100 karakter' });
     }
-    if (!noHpRaw || noHpRaw.length < 10 || noHpRaw.length > 13) {
+    if (!noHpRaw) {
+      cleanupUploadedFile();
+      return res.status(400).json({
+        status: 'error',
+        field: 'noHp',
+        message: 'Nomor WhatsApp / Hp wajib diisi',
+      });
+    }
+    if (!noHpRaw.startsWith('08')) {
+      cleanupUploadedFile();
+      return res.status(400).json({
+        status: 'error',
+        field: 'noHp',
+        message: 'Nomor WhatsApp / Hp harus diawali dengan 08',
+      });
+    }
+    if (noHpRaw.length < 10 || noHpRaw.length > 13) {
       cleanupUploadedFile();
       return res.status(400).json({
         status: 'error',

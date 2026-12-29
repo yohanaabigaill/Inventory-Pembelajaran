@@ -7,6 +7,7 @@ const MIN_PRICE_RUPIAH = 1000;
 const MAX_INT_VALUE = 2147483647;
 const STOK_MENIPIS_THRESHOLD = 5;
 
+// Pastikan kolom is_active tersedia di tabel modul
 let modulActiveColumnChecked = false;
 const ensureModulActiveColumn = async () => {
   if (modulActiveColumnChecked) return;
@@ -32,7 +33,7 @@ const parsePositiveId = (rawId) => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
-// Menghitung status stok modul secara dinamis berdasarkan stok tersedia
+// Mengubah status stok modul
 export const computeModulStatus = (stokFisik, stokReserved = 0) => {
   const tersedia = Math.max(0, Number(stokFisik || 0) - Number(stokReserved || 0));
   if (tersedia === 0) return 'Habis';
@@ -40,6 +41,7 @@ export const computeModulStatus = (stokFisik, stokReserved = 0) => {
   return 'Tersedia';
 };
 
+// Merapikan satu baris data modul dari database untuk respons API
 const formatModulRow = (row) => {
   const stokFisik = Number(row.stok_fisik ?? 0);
   const stokReserved = Number(row.stok_reserved ?? 0);
@@ -128,6 +130,7 @@ const validateModulPayload = (body = {}, { requireStok = true } = {}) => {
   };
 };
 
+// Ambil semua data modul
 export const getAllModul = async (req, res) => {
   try {
     await ensureModulActiveColumn();
@@ -184,6 +187,7 @@ export const getAllModul = async (req, res) => {
   }
 };
 
+// Ambil detail satu modul berdasarkan ID
 export const getModulById = async (req, res) => {
   try {
     const id = parsePositiveId(req.params.id);
@@ -280,6 +284,7 @@ export const createModul = async (req, res) => {
 
     const status = computeModulStatus(stokFisik, 0);
 
+    // Simpan data modul baru ke database
     const [result] = await pool.query(
       `INSERT INTO modul (judul_modul, jenis_id, hpp, harga_jual, stok_fisik, stok_reserved, status, cover)
        VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -342,6 +347,7 @@ export const updateModul = async (req, res) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    // Kunci baris modul selama transaksi agar aman dari bentrok proses lain
     const [targetRows] = await connection.query(
       'SELECT id, stok_fisik, stok_reserved, cover FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
       [id]
@@ -414,6 +420,7 @@ export const updateModul = async (req, res) => {
 
     await connection.commit();
 
+    // Hapus file cover lama jika diganti dengan gambar baru
     if (uploadedCoverPath && existingModul.cover && existingModul.cover !== uploadedCoverPath) {
       removeLocalUploadFile(existingModul.cover);
     }
@@ -466,6 +473,7 @@ export const deleteModul = async (req, res) => {
     connection = await pool.getConnection();
     await connection.beginTransaction();
 
+    // Kunci baris modul selama transaksi agar aman dari bentrok proses lain
     const [targetRows] = await connection.query(
       'SELECT id, cover FROM modul WHERE id = ? LIMIT 1 FOR UPDATE',
       [id]
@@ -478,7 +486,7 @@ export const deleteModul = async (req, res) => {
       });
     }
 
-    // Validasi modul belum ada di detail pesanan
+    // Validasi modul dihapus belum ada di detail pesanan
     const [orderRefRows] = await connection.query(
       'SELECT COUNT(*) AS total FROM detail_pesanan WHERE modul_id = ?',
       [id]
